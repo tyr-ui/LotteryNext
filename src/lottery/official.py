@@ -13,16 +13,24 @@ def fetch(url: str, attempts: int = 4) -> bytes:
     last = None
     for attempt in range(attempts):
         try:
-            req = Request(url, headers={"User-Agent": "LotteryWatch/1.0 (result tracker)"})
+            req = Request(url, headers={
+                "User-Agent": "LotteryNext/1.0 (official lottery result tracker)",
+                "Accept": "text/csv,text/plain;q=0.9,*/*;q=0.1",
+                "Accept-Language": "ja",
+            })
             with urlopen(req, timeout=25) as response:
                 if response.status != 200:
                     raise OfficialDataError(f"official source returned HTTP {response.status}")
                 return response.read()
-        except (URLError, TimeoutError, HTTPError, OSError) as exc:
+        except HTTPError as exc:
+            last = f"HTTP {exc.code}"
+            if exc.code not in (408, 429) and exc.code < 500:
+                break
+        except (URLError, TimeoutError, OSError) as exc:
             last = exc
-            if attempt + 1 < attempts:
-                time.sleep(1.5 * (attempt + 1))
-    raise OfficialDataError(f"could not fetch official source after {attempts} attempts: {last}")
+        if attempt + 1 < attempts:
+            time.sleep(1.5 * (attempt + 1))
+    raise OfficialDataError(f"公式CSV取得失敗 ({last})")
 
 def decode_csv(data: bytes) -> list[list[str]]:
     text = data.decode("shift_jis", errors="strict").replace("\u3000", "")

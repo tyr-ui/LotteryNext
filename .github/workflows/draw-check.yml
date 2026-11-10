@@ -33,6 +33,15 @@ jobs:
         env:
           BACKFILL_LIMIT: '90'
         run: PYTHONPATH=src python -m lottery.app prepare
+      - name: Check public source connectivity after a fetch failure
+        if: ${{ failure() && steps.collect.outcome == 'failure' }}
+        run: |
+          for url in \
+            https://www.mizuhobank.co.jp/takarakuji/check/loto/loto6/index.html \
+            https://www.mizuhobank.co.jp/retail/takarakuji/loto/loto6/csv/loto6.csv; do
+            curl -LsS --max-time 12 --output /dev/null \
+              --write-out '%{url_effective}: HTTP %{http_code} (%{content_type})\n' "$url" || true
+          done
       - name: Save confirmed forecasts and notification queue
         id: checkpoint
         if: ${{ !cancelled() && steps.collect.outcome != 'skipped' }}

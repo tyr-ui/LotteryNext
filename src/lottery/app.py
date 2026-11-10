@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from .engine import generate, select_model
 from .games import GAMES, Game
 from .notifier import format_pick, post_discord, render
-from .official import draw_url, fetch, get_index, parse_draw
+from .official import OfficialDataError, draw_url, fetch, get_index, parse_draw
 from .store import Store
 
 DEFAULT_DB = "data/lottery.sqlite3"
@@ -45,7 +45,8 @@ def load_results(store: Store, backfill_limit: int):
             try:
                 indexes[game.key] = sorted(futures[game.csv_path].result(), reverse=True)
             except Exception as error:
-                errors.append(f"{game.label}: 公式一覧取得失敗 ({type(error).__name__})")
+                detail = str(error) if isinstance(error, OfficialDataError) else type(error).__name__
+                errors.append(f"{game.label}: 公式一覧取得失敗 ({detail})")
 
     previous = {key: store.max_issue(key) for key in GAMES}
     requests = {}
@@ -75,7 +76,8 @@ def load_results(store: Store, backfill_limit: int):
                 fetched += 1
             except Exception as error:
                 for game, issue, _ in items:
-                    errors.append(f"{game.label} 第{issue}回: 公式結果取得失敗 ({type(error).__name__})")
+                    detail = str(error) if isinstance(error, OfficialDataError) else type(error).__name__
+                    errors.append(f"{game.label} 第{issue}回: 公式結果取得失敗 ({detail})")
                 continue
             for game, issue, draw_date in items:
                 try:

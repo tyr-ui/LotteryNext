@@ -4,15 +4,24 @@ import unittest
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from lottery.app import deliver, prepare
 from lottery.engine import generate, assess, backtest, random_baseline, select_model
 from lottery.games import GAMES
 from lottery.notifier import render, yen
-from lottery.official import index_entries, parse_draw, parse_japanese_date, OfficialDataError
+from lottery.official import fetch, index_entries, parse_draw, parse_japanese_date, OfficialDataError
 from lottery.store import Store, StoredDataConflict
 
 class OfficialTests(unittest.TestCase):
+    def test_fetch_reports_and_does_not_retry_forbidden_response(self):
+        url = "https://example.invalid/result.csv"
+        error = HTTPError(url, 403, "Forbidden", None, None)
+        with patch("lottery.official.urlopen", side_effect=error) as request:
+            with self.assertRaisesRegex(OfficialDataError, "HTTP 403"):
+                fetch(url)
+        request.assert_called_once()
+
     def test_parse_index_rows_and_reiwa_date(self):
         raw=("A52\r\n第2153回ロト６,数字選択式全国自治宝くじ,令和8年11月9日,会場\r\n"
              "A52\r\n第2152回ロト６,数字選択式全国自治宝くじ,令和8年11月5日,会場\r\n").encode("shift_jis")
