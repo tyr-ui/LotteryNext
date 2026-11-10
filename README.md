@@ -23,7 +23,7 @@ PYTHONPATH=src python -m lottery.app
 ## GitHub Actions設定
 
 1. 新しいプライベートリポジトリに配置します。
-2. Settings → Secrets and variables → Actions → New repository secret で `DISCORD_WEBHOOK_URL` を設定します。
+2. Settings → Secrets and variables → Actions → New repository secret で `DISCORD_WEBHOOK_URL` を設定します。このリポジトリで `LOTTERY_DISCORD_WEBHOOK` として登録済みの場合は、その名前でも使えます。
 3. Actionsを有効化し、`LotteryNext automated run` を `Run workflow` で一度実行します。
 4. `data/lottery.sqlite3` とバックアップがコミットされ、実行ログが成功したことを確認します。
 
@@ -37,7 +37,7 @@ PYTHONPATH=src python -m lottery.app
 - 取得先CSVはShift_JISです。回号、日付、数字、ボーナス、繰越額などの検証に失敗した場合は推測値を補わず処理を失敗させます。
 - 初回に取り込める過去分は、公式CSV一覧が公開する範囲（通常は直近約1年）までです。過去予想の成績として記録するのは、このシステムが事前保存した予想に限ります。過去の当せん結果から予想を捏造しません。
 - `data/lottery.sqlite3` に実運用記録、`data/lottery.backup.sqlite3` に整合性を確認したSQLiteバックアップを保存します。Git履歴も世代バックアップになります。破損時は、最後の正常なコミットの両DBを確認してから復元します。
-- Actionsは予想と送信待ち通知を先に保存し、Discord送信後に送信済み記録を保存します。通知はゲーム・回号ごとに管理します。Discordが受理した直後に実行が中断すると、次の実行で同じ通知が再送されることがあります。
+- Actionsは予想と送信待ち通知を先に保存し、Discordでメッセージが作成されたことを確認してIDを記録します。通知はゲーム・回号ごとに管理します。Discordが受理した直後に実行が中断すると、次の実行で同じ通知が再送されることがあります。
 - バックテスト結果は実運用成績と混ぜません。現在、モデル選択用ウォークフォワード評価を別枠で算出します。
 
 ## 実購入の記録

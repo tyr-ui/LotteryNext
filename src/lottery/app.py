@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from urllib.error import HTTPError
 from zoneinfo import ZoneInfo
 
 from .engine import generate, select_model
@@ -189,12 +190,13 @@ def deliver(db_path=DEFAULT_DB):
         errors = []
         for entry in pending:
             try:
-                post_discord(webhook, entry["message"])
+                message_id = post_discord(webhook, entry["message"])
             except Exception as error:
                 game = GAMES[entry["game"]]
-                errors.append(f"{game.label} 第{entry['issue']}回: Discord通知失敗 ({type(error).__name__})")
+                detail = f"HTTP {error.code}" if isinstance(error, HTTPError) else type(error).__name__
+                errors.append(f"{game.label} 第{entry['issue']}回: Discord通知失敗 ({detail})")
                 continue
-            store.mark_notified(entry["game"], entry["issue"], utcnow())
+            store.mark_notified(entry["game"], entry["issue"], utcnow(), message_id)
             sent += 1
         if errors:
             print(json.dumps({"discord_sent": sent, "pending": len(errors)}), flush=True)

@@ -34,6 +34,8 @@ class Store:
         ):
             if column not in columns:
                 self.db.execute(f"ALTER TABLE records ADD COLUMN {column} {definition}")
+        if "message_id" not in {row[1] for row in self.db.execute("PRAGMA table_info(notifications)")}:
+            self.db.execute("ALTER TABLE notifications ADD COLUMN message_id TEXT")
         for game in GAMES: self.db.execute("INSERT OR IGNORE INTO records(game) VALUES(?)", (game,))
         self.db.commit()
     def add_draw(self, game: Game, draw: dict) -> bool:
@@ -174,9 +176,12 @@ class Store:
             "SELECT * FROM notification_queue ORDER BY queued_at,game,issue"
         ).fetchall()
 
-    def mark_notified(self,key,issue,at):
+    def mark_notified(self,key,issue,at,message_id=None):
         with self.db:
-            cur = self.db.execute("INSERT OR IGNORE INTO notifications VALUES(?,?,?)", (key,issue,at))
+            cur = self.db.execute(
+                "INSERT OR IGNORE INTO notifications(game,issue,sent_at,message_id) VALUES(?,?,?,?)",
+                (key,issue,at,message_id),
+            )
             self.db.execute("DELETE FROM notification_queue WHERE game=? AND issue=?", (key,issue))
         return cur.rowcount == 1
     def performance(self,key):

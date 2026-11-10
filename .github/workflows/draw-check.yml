@@ -57,7 +57,7 @@ jobs:
         id: deliver
         if: ${{ !cancelled() && steps.checkpoint.outcome == 'success' }}
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL || secrets.LOTTERY_DISCORD_WEBHOOK }}
         run: PYTHONPATH=src python -m lottery.app deliver
       - name: Save Discord delivery records
         if: ${{ !cancelled() && (steps.deliver.outcome == 'success' || steps.deliver.outcome == 'failure') }}

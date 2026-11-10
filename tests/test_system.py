@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from lottery.app import deliver, prepare
 from lottery.engine import generate, assess, backtest, random_baseline, select_model
 from lottery.games import GAMES
-from lottery.notifier import render, yen
+from lottery.notifier import post_discord, render, yen
 from lottery.official import fetch, index_entries, parse_draw, parse_japanese_date, OfficialDataError
 from lottery.store import Store, StoredDataConflict
 
@@ -191,6 +191,20 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(post.call_count, 3)
 
 class PresentationTests(unittest.TestCase):
+    def test_discord_send_waits_for_created_message(self):
+        with patch("lottery.notifier.urllib.request.urlopen") as post:
+            response = post.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{"id":"1234567890"}'
+            self.assertEqual(
+                post_discord("https://discord.com/api/webhooks/123/test-token?thread_id=42", "test"),
+                "1234567890",
+            )
+            request = post.call_args.args[0]
+            self.assertIn("wait=true", request.full_url)
+            self.assertIn("thread_id=42", request.full_url)
+            self.assertEqual(json.loads(request.data)["allowed_mentions"], {"parse": []})
+
     def test_yen_japanese_units(self):
         self.assertEqual(yen(684000000),'6億8400万円');self.assertEqual(yen(185678800),'1億8567万8800円');self.assertEqual(yen(0),'0円')
 

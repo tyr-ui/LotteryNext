@@ -1,20 +1,52 @@
 from __future__ import annotations
 import json
+import re
+import time
 import urllib.request
 from datetime import datetime
+from urllib.error import HTTPError
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 
 DISCORD_LIMIT = 2_000
 
 
-def post_discord(webhook: str, content: str):
+def post_discord(webhook: str, content: str) -> str:
     if len(content) > DISCORD_LIMIT:
         raise ValueError(f"Discord message exceeds {DISCORD_LIMIT} characters")
-    payload=json.dumps({"content":content,"allowed_mentions":{"parse":[]}},ensure_ascii=False).encode()
-    req=urllib.request.Request(webhook,data=payload,headers={"Content-Type":"application/json","User-Agent":"LotteryWatch/1.0"},method="POST")
-    with urllib.request.urlopen(req,timeout=20) as response:
-        if response.status not in (200,204): raise RuntimeError(f"Discord returned HTTP {response.status}")
+    parts = urlsplit(webhook)
+    if (
+        parts.scheme != "https"
+        or parts.hostname not in {"discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"}
+        or parts.username or parts.password
+        or not re.fullmatch(r"/api/(?:v[0-9]+/)?webhooks/[0-9]+/[A-Za-z0-9._-]+/?", parts.path)
+    ):
+        raise ValueError("Discord Webhook URLの形式を確認してください")
+    params = dict(parse_qsl(parts.query))
+    params["wait"] = "true"
+    endpoint = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), ""))
+    payload = json.dumps({"content": content, "allowed_mentions": {"parse": []}}, ensure_ascii=False).encode()
+    request = urllib.request.Request(
+        endpoint, data=payload,
+        headers={"Content-Type": "application/json", "User-Agent": "LotteryNext/1.0"},
+        method="POST",
+    )
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                message = json.load(response)
+                message_id = str(message.get("id", ""))
+                if response.status != 200 or not message_id.isascii() or not message_id.isdecimal():
+                    raise RuntimeError("Discordのメッセージ作成を確認できませんでした")
+                return message_id
+        except HTTPError as error:
+            if error.code != 429 or attempt == 2:
+                raise
+            delay = float(error.headers.get("Retry-After", "2"))
+            if not 0 <= delay <= 10:
+                raise
+            time.sleep(delay)
 
 def yen(n):
     n=int(n or 0)
