@@ -218,3 +218,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# LotteryNext runtime and local workspace
+*.sqlite3-wal
+*.sqlite3-shm
+.lottery-backup-*
+.codex/
+/upload/

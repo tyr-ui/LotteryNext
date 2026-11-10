@@ -1,0 +1,156 @@
+from __future__ import annotations
+import hashlib
+import json
+import random
+from collections import Counter
+
+from .games import Game
+
+UNIFORM = "uniform-v1"
+FREQUENCY = "frequency-v1"
+MAIN_NUMBER_RANKS = {
+    "loto6": {6: 1, 5: 3, 4: 4, 3: 5},
+    "loto7": {7: 1, 6: 3, 5: 4, 4: 5},
+    "miniloto": {5: 1, 4: 3, 3: 4},
+}
+
+def _rng(key: str, issue: int, last_issue: int, model: str) -> random.Random:
+    seed = int.from_bytes(hashlib.sha256(f"{key}:{issue}:{last_issue}:{model}".encode()).digest()[:8], "big")
+    return random.Random(seed)
+
+def generate(game: Game, target_issue: int, last_issue: int, history=(), model=UNIFORM) -> list:
+    """Generate five distinct, reproducible picks. Frequencies are an experimental candidate only."""
+    r = _rng(game.key, target_issue, last_issue, model)
+    weights = None
+    if model == FREQUENCY and history:
+        draws = [json.loads(d["numbers"]) if isinstance(d["numbers"], str) else d["numbers"] for d in history]
+        if game.maximum:
+            c = Counter(n for draw in draws for n in draw)
+            weights = [1 + c[n] for n in range(1, game.maximum + 1)]
+        else:
+            c = [Counter(draw[i] for draw in draws) for i in range(game.width)]
+            weights = [[1 + c[i][str(n)] for n in range(10)] for i in range(game.width)]
+    if game.maximum:
+        choices = set()
+        while len(choices) < 5:
+            if weights:
+                pick = tuple(sorted(r.choices(range(1, game.maximum + 1), weights=weights, k=game.width)))
+                if len(set(pick)) < game.width: continue
+            else: pick = tuple(sorted(r.sample(range(1, game.maximum + 1), game.width)))
+            choices.add(pick)
+        return sorted(choices)
+    out, box_keys = [], set()
+    while len(out) < 5:
+        s = ''.join(str(r.choices(range(10), weights=weights[i], k=1)[0] if weights else r.randrange(10)) for i in range(game.width))
+        box_key = tuple(sorted(s))
+        if len(set(s)) == 1 or box_key in box_keys: continue
+        out.append(s); box_keys.add(box_key)
+    return out
+
+def assess(game: Game, pick, result: dict) -> dict:
+    if game.maximum:
+        matches = len(set(pick) & set(result["numbers"]))
+        bonus_matches = len(set(pick) & set(result["bonus"]))
+        rank = MAIN_NUMBER_RANKS[game.key].get(matches)
+        if matches == game.width - 1 and bonus_matches:
+            rank = 2
+        elif game.key == "loto7" and matches == 3 and bonus_matches:
+            rank = 6
+        return {"matches":matches,"bonus_matches":bonus_matches,"rank":rank,"straight":None,"box":None,"box_unavailable":False}
+    number = result["numbers"]
+    position_matches = sum(left == right for left, right in zip(pick, number))
+    unavailable = len(set(pick)) == 1
+    box_matches = None if unavailable else sum((Counter(pick) & Counter(number)).values())
+    return {
+        "matches": position_matches,
+        "bonus_matches": 0,
+        "rank": None,
+        "straight": pick == number,
+        "box": None if unavailable else box_matches == game.width,
+        "box_unavailable": unavailable,
+        "box_matches": box_matches,
+    }
+
+def score_picks(game: Game, picks: list, actual: dict) -> float:
+    score=0.0
+    for pick in picks:
+        a=assess(game,pick,actual)
+        score += (a['matches'] + a['bonus_matches']*.15) if game.maximum else (int(a['straight']) + int(a['box'] is True))
+    return score
+
+def random_baseline(game: Game) -> float:
+    if game.maximum:
+        one=game.width*game.width/game.maximum + game.width*game.bonus_count/game.maximum*.15
+    else:
+        total=10**game.width
+        valid=total-10  # BOX cannot be purchased for all-identical digits.
+        from collections import Counter
+        signatures=Counter(tuple(sorted(f"{n:0{game.width}d}")) for n in range(total) if len(set(f"{n:0{game.width}d}"))>1)
+        box=sum(count*count for count in signatures.values())/(total*valid)
+        one=1/total + box
+    return 5*one
+
+def backtest(game: Game, history: list[dict], min_train: int=30) -> dict:
+    """Chronological walk-forward test; every draw is scored using earlier draws only."""
+    observations={UNIFORM:[],FREQUENCY:[]}
+    for i in range(min_train,len(history)):
+        train=history[:i];target=history[i]
+        numbers = json.loads(target["numbers"]) if isinstance(target["numbers"], str) else target["numbers"]
+        bonus = json.loads(target["bonus"]) if isinstance(target["bonus"], str) else target["bonus"]
+        actual={"numbers":numbers,"bonus":bonus}
+        for model in observations:
+            picks=generate(game,target['issue'],train[-1]['issue'],train,model)
+            observations[model].append(score_picks(game,picks,actual))
+    baseline=random_baseline(game)
+    out={"baseline_score_per_draw":round(baseline,5),"test_rounds":len(observations[UNIFORM]),"models":{}}
+    for model,scores in observations.items():
+        mean=sum(scores)/len(scores) if scores else 0.0
+        variance=sum((x-mean)**2 for x in scores)/(len(scores)-1) if len(scores)>1 else 0.0
+        out['models'][model]={"mean_score_per_draw":round(mean,5),"standard_error":round((variance/len(scores))**.5,5) if scores else 0.0,"total_score":round(sum(scores),5)}
+    paired = [candidate - control for control, candidate in zip(observations[UNIFORM], observations[FREQUENCY])]
+    paired_mean = sum(paired) / len(paired) if paired else 0.0
+    paired_variance = (
+        sum((value - paired_mean) ** 2 for value in paired) / (len(paired) - 1)
+        if len(paired) > 1
+        else 0.0
+    )
+    out["frequency_minus_uniform"] = {
+        "mean_score_per_draw": round(paired_mean, 5),
+        "standard_error": round((paired_variance / len(paired)) ** 0.5, 5) if paired else 0.0,
+    }
+    return out
+
+def select_model(game: Game, history: list[dict]) -> tuple[str, dict]:
+    """Adopt the candidate only when unseen draws beat random and the control."""
+    if len(history) < 80:
+        return UNIFORM, {
+            "validation_rounds": 0,
+            "decision": "履歴不足のため一様モデルを維持",
+        }
+
+    test = backtest(game, history[-80:], min_train=30)
+    frequency = test["models"][FREQUENCY]
+    difference = test["frequency_minus_uniform"]
+    baseline = test["baseline_score_per_draw"]
+    rounds = test["test_rounds"]
+
+    beats_random = frequency["mean_score_per_draw"] > baseline + 2 * frequency["standard_error"]
+    beats_control = difference["mean_score_per_draw"] > 2 * difference["standard_error"]
+    qualifies = rounds >= 30 and beats_random and beats_control
+
+    report = {
+        "validation_rounds": rounds,
+        "frequency_mean_score": frequency["mean_score_per_draw"],
+        "random_baseline_score": baseline,
+        "frequency_standard_error": frequency["standard_error"],
+        "frequency_minus_uniform": difference["mean_score_per_draw"],
+        "difference_standard_error": difference["standard_error"],
+        "beats_random": beats_random,
+        "beats_control": beats_control,
+        "decision": (
+            "頻度モデルが未使用データでランダム基準と一様モデルの両方を上回ったため採用"
+            if qualifies
+            else "検証済みの優位性が確認できないため一様モデルを維持"
+        ),
+    }
+    return (FREQUENCY if qualifies else UNIFORM), report

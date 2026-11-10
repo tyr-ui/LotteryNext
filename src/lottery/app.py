@@ -1,0 +1,245 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sqlite3
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from .engine import generate, select_model
+from .games import GAMES, Game
+from .notifier import format_pick, post_discord, render
+from .official import draw_url, fetch, get_index, parse_draw
+from .store import Store
+
+DEFAULT_DB = "data/lottery.sqlite3"
+JST = ZoneInfo("Asia/Tokyo")
+
+
+def utcnow():
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def forecast_deadline(game: Game, last_date: str) -> datetime:
+    """Use the earliest normal draw day, so a delay cannot create a late forecast."""
+    next_date = date.fromisoformat(last_date) + timedelta(days=1)
+    while next_date.weekday() not in game.draw_weekdays:
+        next_date += timedelta(days=1)
+    return datetime.combine(next_date, time(18, 30), JST)
+
+
+def load_results(store: Store, backfill_limit: int):
+    errors = []
+    indexes = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {}
+        for game in GAMES.values():
+            if game.csv_path not in futures:
+                futures[game.csv_path] = pool.submit(get_index, game)
+        for game in GAMES.values():
+            try:
+                indexes[game.key] = sorted(futures[game.csv_path].result(), reverse=True)
+            except Exception as error:
+                errors.append(f"{game.label}: 公式一覧取得失敗 ({type(error).__name__})")
+
+    previous = {key: store.max_issue(key) for key in GAMES}
+    requests = {}
+    latest_official = {}
+    for key, index in indexes.items():
+        game = GAMES[key]
+        known = store.known_issues(key)
+        newest = index[0][0]
+        latest_official[key] = newest
+        if newest < previous[key]:
+            errors.append(f"{game.label}: 公式一覧の最新回が保存済みの回号より古い")
+            continue
+        for issue, draw_date in index[:backfill_limit]:
+            # Recheck the newest published result for corrections or a format change.
+            if issue == newest or issue not in known:
+                requests.setdefault(draw_url(game, issue), []).append((game, issue, draw_date))
+
+    added = 0
+    fetched = 0
+    verified = set()
+    new_draws = {key: [] for key in GAMES}
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        futures = {url: pool.submit(fetch, url) for url in requests}
+        for url, items in requests.items():
+            try:
+                raw = futures[url].result()
+                fetched += 1
+            except Exception as error:
+                for game, issue, _ in items:
+                    errors.append(f"{game.label} 第{issue}回: 公式結果取得失敗 ({type(error).__name__})")
+                continue
+            for game, issue, draw_date in items:
+                try:
+                    draw = parse_draw(raw, game, issue, draw_date)
+                    inserted = store.add_draw(game, draw)
+                    added += int(inserted)
+                    if inserted and previous[game.key] and issue > previous[game.key]:
+                        new_draws[game.key].append(draw)
+                    if issue == latest_official[game.key]:
+                        verified.add(game.key)
+                except Exception as error:
+                    errors.append(f"{game.label} 第{issue}回: 公式結果検証失敗 ({type(error).__name__})")
+    return added, fetched, verified, new_draws, errors
+
+
+def settlement_lines(store: Store, game: Game, issue: int):
+    prediction = store.prediction(game.key, issue)
+    if not prediction or not prediction["results"]:
+        return []
+    results = json.loads(prediction["results"])["picks"]
+    picks = json.loads(prediction["picks"])
+    lines = []
+    for number, (pick, result) in enumerate(zip(picks, results), start=1):
+        prefix = f"{number}. {format_pick(game, pick)} → "
+        if game.maximum:
+            rank = f"{result['rank']}等" if result["rank"] else "等級外"
+            lines.append(prefix + f"本数字{result['matches']}個 / ボーナス{result['bonus_matches']}個 / {rank}")
+        else:
+            straight = "的中" if result["straight"] else f"{result['matches']}桁一致"
+            if result["box_unavailable"]:
+                box = "購入不可"
+            else:
+                box = "的中" if result["box"] else f"{result.get('box_matches', 0)}桁一致"
+            lines.append(prefix + f"ストレート {straight} / BOX {box}")
+    return lines
+
+
+def prepare(db_path=DEFAULT_DB, backfill_limit=90):
+    if backfill_limit < 1:
+        raise ValueError("BACKFILL_LIMIT must be at least 1")
+    store = Store(db_path)
+    try:
+        added, fetched, verified, new_draws, errors = load_results(store, backfill_limit)
+        queued = 0
+        for key, game in GAMES.items():
+            if key not in verified:
+                continue
+            store.settle_available(game)
+            latest = store.latest_draw(key)
+            target = latest["issue"] + 1
+            deadline = forecast_deadline(game, latest["date"])
+            forecast = store.prediction(key, target)
+            if not forecast and datetime.fromisoformat(utcnow()) < deadline:
+                history = store.draws(key)
+                model, report = select_model(game, history)
+                picks = generate(game, target, latest["issue"], history, model)
+                generated_at = utcnow()
+                if datetime.fromisoformat(generated_at) < deadline:
+                    store.save_prediction(game, target, generated_at, latest["issue"], model, picks, report)
+                    forecast = store.prediction(key, target)
+
+            published_picks = None
+            model_report = {}
+            if forecast and datetime.fromisoformat(utcnow()) < deadline:
+                published_picks = {
+                    "issue": forecast["issue"],
+                    "generated_at": forecast["generated_at"],
+                    "model": forecast["model"],
+                    "trained": forecast["trained_through"],
+                    "numbers": json.loads(forecast["picks"]),
+                }
+                model_report = json.loads(forecast["model_report"])
+
+            draws = {draw["issue"]: draw for draw in new_draws[key]}
+            draws[latest["issue"]] = latest
+            for issue, draw in sorted(draws.items()):
+                if store.notified(key, issue):
+                    continue
+                is_latest = issue == latest["issue"]
+                message = render(
+                    game, draw, settlement_lines(store, game, issue), store.record(key),
+                    published_picks if is_latest else None, model_report,
+                    store.performance(key), store.real_financials(key),
+                )
+                queued += int(store.queue_notification(key, issue, message, utcnow()))
+        if added or queued or errors:
+            store.log(
+                utcnow(), "error" if errors else "ok",
+                "; ".join(errors) if errors else f"結果追加={added} / 通知準備={queued}",
+            )
+        if errors:
+            raise RuntimeError("\n".join(errors))
+        return {"results_added": added, "notifications_queued": queued, "official_csvs_fetched": fetched}
+    finally:
+        store.close()
+        backup(db_path)
+
+
+def deliver(db_path=DEFAULT_DB):
+    store = Store(db_path)
+    try:
+        pending = store.queued_notifications()
+        if os.environ.get("DISCORD_DRY_RUN") == "1":
+            return {"discord_sent": 0, "dry_run": True, "pending": len(pending)}
+        webhook = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+        if pending and not webhook:
+            raise RuntimeError("DISCORD_WEBHOOK_URL 未設定。通知を送信待ちのまま保存しました。")
+        sent = 0
+        errors = []
+        for entry in pending:
+            try:
+                post_discord(webhook, entry["message"])
+            except Exception as error:
+                game = GAMES[entry["game"]]
+                errors.append(f"{game.label} 第{entry['issue']}回: Discord通知失敗 ({type(error).__name__})")
+                continue
+            store.mark_notified(entry["game"], entry["issue"], utcnow())
+            sent += 1
+        if errors:
+            print(json.dumps({"discord_sent": sent, "pending": len(errors)}), flush=True)
+            raise RuntimeError("\n".join(errors))
+        return {"discord_sent": sent, "pending": 0}
+    finally:
+        store.close()
+        backup(db_path)
+
+
+def run(db_path=DEFAULT_DB, backfill_limit=90):
+    return {**prepare(db_path, backfill_limit), **deliver(db_path)}
+
+
+def backup(db_path=DEFAULT_DB):
+    source = Path(db_path).resolve()
+    if not source.exists():
+        return
+    target = source.with_suffix(".backup.sqlite3")
+    with tempfile.NamedTemporaryFile(dir=source.parent, prefix=".lottery-backup-", delete=False) as file:
+        temporary = Path(file.name)
+    try:
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as original:
+            with closing(sqlite3.connect(temporary)) as copy:
+                original.backup(copy)
+                if copy.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise RuntimeError("SQLiteの整合性検査に失敗しました")
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="LotteryNext result and notification job")
+    parser.add_argument("mode", choices=("run", "prepare", "deliver"), nargs="?", default="run")
+    args = parser.parse_args()
+    try:
+        if args.mode == "deliver":
+            result = deliver()
+        else:
+            process = prepare if args.mode == "prepare" else run
+            result = process(backfill_limit=int(os.environ.get("BACKFILL_LIMIT", "90")))
+        print(json.dumps(result, ensure_ascii=False))
+    except Exception as error:
+        print(f"実行失敗: {error}")
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

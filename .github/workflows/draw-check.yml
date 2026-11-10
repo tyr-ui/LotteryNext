@@ -1,0 +1,62 @@
+name: LotteryNext automated run
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'data/**'
+  schedule:
+    - cron: '30 12 * * 1-5' # 21:30 JST, Monday-Friday
+    - cron: '30 15 * * 1-5' # 00:30 JST retry for the preceding draw day
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: lottery-watch-state
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run automated tests
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - name: Fetch official results, settle, and prepare forecasts
+        id: collect
+        env:
+          BACKFILL_LIMIT: '90'
+        run: PYTHONPATH=src python -m lottery.app prepare
+      - name: Save confirmed forecasts and notification queue
+        id: checkpoint
+        if: ${{ !cancelled() && steps.collect.outcome != 'skipped' }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- data/lottery.sqlite3 data/lottery.backup.sqlite3
+          if ! git diff --cached --quiet; then
+            git commit -m 'chore: save lottery results, forecasts, and queued notifications'
+            git push origin HEAD:refs/heads/main
+          fi
+      - name: Send pending Discord notifications
+        id: deliver
+        if: ${{ !cancelled() && steps.checkpoint.outcome == 'success' }}
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: PYTHONPATH=src python -m lottery.app deliver
+      - name: Save Discord delivery records
+        if: ${{ !cancelled() && (steps.deliver.outcome == 'success' || steps.deliver.outcome == 'failure') }}
+        run: |
+          git add -- data/lottery.sqlite3 data/lottery.backup.sqlite3
+          if ! git diff --cached --quiet; then
+            git commit -m 'chore: record lottery notification delivery'
+            git push origin HEAD:refs/heads/main
+          fi
+      - name: Report walk-forward model evaluation
+        run: PYTHONPATH=src python -m lottery.backtest
