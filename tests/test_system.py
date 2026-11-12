@@ -220,8 +220,11 @@ class PresentationTests(unittest.TestCase):
             {'rounds':1,'straight_hits':0,'box_hits':0},
             {'tickets':0,'cost':0,'prize':0,'net':0},
         )
-        self.assertIn('第11回 次回予想',message)
-        self.assertIn('2026-01-01 09:00 JST',message)
-        self.assertIn('5. 567',message)
+        card = message['embeds'][0]
+        self.assertIn('第11回', card['title'])
+        self.assertIn('次回予想', card['fields'][0]['name'])
+        text = '\n'.join(field['value'] for field in card['fields'])
+        self.assertIn('2026-01-01 09:00 JST', text)
+        self.assertIn('5. 567', text)
 
 if __name__=='__main__':unittest.main()

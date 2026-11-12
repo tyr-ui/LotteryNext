@@ -8,6 +8,12 @@ on:
     - cron: '30 12 * * 1-5' # 21:30 JST, Monday-Friday
     - cron: '30 15 * * 1-5' # 00:30 JST retry for the preceding draw day
   workflow_dispatch:
+    inputs:
+      preview_game:
+        description: '表示テストを1件送る（通常の結果通知とは別）'
+        type: choice
+        default: none
+        options: [none, loto6, loto7, miniloto, numbers3, numbers4]
 permissions:
   contents: write
 concurrency:
@@ -69,3 +75,9 @@ jobs:
           fi
       - name: Report walk-forward model evaluation
         run: PYTHONPATH=src python -m lottery.backtest
+      - name: Send one labelled Discord layout preview
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.preview_game != 'none') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[discord-preview]')) }}
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL || secrets.LOTTERY_DISCORD_WEBHOOK }}
+          PREVIEW_GAME: ${{ inputs.preview_game || 'loto7' }}
+        run: PYTHONPATH=src python -m lottery.app preview --game "$PREVIEW_GAME"

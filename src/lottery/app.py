@@ -102,18 +102,41 @@ def settlement_lines(store: Store, game: Game, issue: int):
     picks = json.loads(prediction["picks"])
     lines = []
     for number, (pick, result) in enumerate(zip(picks, results), start=1):
-        prefix = f"{number}. {format_pick(game, pick)} → "
         if game.maximum:
             rank = f"{result['rank']}等" if result["rank"] else "等級外"
-            lines.append(prefix + f"本数字{result['matches']}個 / ボーナス{result['bonus_matches']}個 / {rank}")
+            lines.append(
+                f"**{number}番｜{rank}**\n`{format_pick(game, pick)}`\n"
+                f"本数字 **{result['matches']}個** ／ ボーナス **{result['bonus_matches']}個**"
+            )
         else:
             straight = "的中" if result["straight"] else f"{result['matches']}桁一致"
             if result["box_unavailable"]:
                 box = "購入不可"
             else:
                 box = "的中" if result["box"] else f"{result.get('box_matches', 0)}桁一致"
-            lines.append(prefix + f"ストレート {straight} / BOX {box}")
+            lines.append(
+                f"**{number}番** `{format_pick(game, pick)}`\n"
+                f"ストレート **{straight}**\nBOX **{box}**"
+            )
     return lines
+
+
+def render_notification(store: Store, game: Game, draw: dict, forecast=None):
+    picks = None
+    report = {}
+    if forecast:
+        picks = {
+            "issue": forecast["issue"],
+            "generated_at": forecast["generated_at"],
+            "model": forecast["model"],
+            "trained": forecast["trained_through"],
+            "numbers": json.loads(forecast["picks"]),
+        }
+        report = json.loads(forecast["model_report"])
+    return render(
+        game, draw, settlement_lines(store, game, draw["issue"]), store.record(game.key),
+        picks, report, store.performance(game.key), store.real_financials(game.key),
+    )
 
 
 def prepare(db_path=DEFAULT_DB, backfill_limit=90):
@@ -140,17 +163,7 @@ def prepare(db_path=DEFAULT_DB, backfill_limit=90):
                     store.save_prediction(game, target, generated_at, latest["issue"], model, picks, report)
                     forecast = store.prediction(key, target)
 
-            published_picks = None
-            model_report = {}
-            if forecast and datetime.fromisoformat(utcnow()) < deadline:
-                published_picks = {
-                    "issue": forecast["issue"],
-                    "generated_at": forecast["generated_at"],
-                    "model": forecast["model"],
-                    "trained": forecast["trained_through"],
-                    "numbers": json.loads(forecast["picks"]),
-                }
-                model_report = json.loads(forecast["model_report"])
+            active_forecast = forecast if datetime.fromisoformat(utcnow()) < deadline else None
 
             draws = {draw["issue"]: draw for draw in new_draws[key]}
             draws[latest["issue"]] = latest
@@ -158,12 +171,12 @@ def prepare(db_path=DEFAULT_DB, backfill_limit=90):
                 if store.notified(key, issue):
                     continue
                 is_latest = issue == latest["issue"]
-                message = render(
-                    game, draw, settlement_lines(store, game, issue), store.record(key),
-                    published_picks if is_latest else None, model_report,
-                    store.performance(key), store.real_financials(key),
+                message = render_notification(
+                    store, game, draw, active_forecast if is_latest else None,
                 )
-                queued += int(store.queue_notification(key, issue, message, utcnow()))
+                queued += int(store.queue_notification(
+                    key, issue, json.dumps(message, ensure_ascii=False), utcnow(),
+                ))
         if added or queued or errors:
             store.log(
                 utcnow(), "error" if errors else "ok",
@@ -190,7 +203,15 @@ def deliver(db_path=DEFAULT_DB):
         errors = []
         for entry in pending:
             try:
-                message_id = post_discord(webhook, entry["message"])
+                message = entry["message"]
+                # Existing pending text notifications must still be deliverable.
+                try:
+                    parsed = json.loads(message)
+                except json.JSONDecodeError:
+                    parsed = None
+                if isinstance(parsed, dict) and "embeds" in parsed:
+                    message = parsed
+                message_id = post_discord(webhook, message)
             except Exception as error:
                 game = GAMES[entry["game"]]
                 detail = f"HTTP {error.code}" if isinstance(error, HTTPError) else type(error).__name__
@@ -209,6 +230,35 @@ def deliver(db_path=DEFAULT_DB):
 
 def run(db_path=DEFAULT_DB, backfill_limit=90):
     return {**prepare(db_path, backfill_limit), **deliver(db_path)}
+
+
+def preview(db_path=DEFAULT_DB, game_key="loto7"):
+    """Send one labelled example from a snapshot, leaving live history untouched."""
+    webhook = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+    if not webhook:
+        raise RuntimeError("DISCORD_WEBHOOK_URL 未設定。表示テストは送信していません。")
+    game = GAMES[game_key]
+    source = Path(db_path).resolve()
+    with tempfile.TemporaryDirectory(prefix="lottery-preview-") as directory:
+        snapshot = Path(directory) / "snapshot.sqlite3"
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as original:
+            with closing(sqlite3.connect(snapshot)) as copy:
+                original.backup(copy)
+        store = Store(snapshot)
+        try:
+            draw = store.latest_draw(game_key)
+            if draw is None:
+                raise RuntimeError(f"{game.label}の公式結果がまだ保存されていません。")
+            forecast = store.prediction(game_key, draw["issue"] + 1)
+            if datetime.fromisoformat(utcnow()) >= forecast_deadline(game, draw["date"]):
+                forecast = None
+            message = render_notification(store, game, draw, forecast)
+            message["embeds"][0]["title"] = "表示テスト｜" + message["embeds"][0]["title"]
+            message["embeds"][0]["description"] = "保存済みデータによる表示確認です。"
+            message_id = post_discord(webhook, message)
+            return {"discord_preview_sent": 1, "game": game_key, "message_id": message_id}
+        finally:
+            store.close()
 
 
 def backup(db_path=DEFAULT_DB):
@@ -231,10 +281,13 @@ def backup(db_path=DEFAULT_DB):
 
 def main():
     parser = argparse.ArgumentParser(description="LotteryNext result and notification job")
-    parser.add_argument("mode", choices=("run", "prepare", "deliver"), nargs="?", default="run")
+    parser.add_argument("mode", choices=("run", "prepare", "deliver", "preview"), nargs="?", default="run")
+    parser.add_argument("--game", choices=tuple(GAMES), default="loto7", help="表示テストの対象")
     args = parser.parse_args()
     try:
-        if args.mode == "deliver":
+        if args.mode == "preview":
+            result = preview(game_key=args.game)
+        elif args.mode == "deliver":
             result = deliver()
         else:
             process = prepare if args.mode == "prepare" else run
