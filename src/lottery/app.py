@@ -16,6 +16,7 @@ from .engine import generate, select_model
 from .games import GAMES, Game
 from .notifier import format_pick, post_discord, render
 from .official import OfficialDataError, draw_url, fetch, get_index, parse_draw
+from .rakuten_source import SecondarySourceError, fetch_month
 from .store import Store
 
 DEFAULT_DB = "data/lottery.sqlite3"
@@ -48,6 +49,11 @@ def load_results(store: Store, backfill_limit: int):
             except Exception as error:
                 detail = str(error) if isinstance(error, OfficialDataError) else type(error).__name__
                 errors.append(f"{game.label}: 公式一覧取得失敗 ({detail})")
+
+    if (len(indexes) == 0 and len(errors) == len(GAMES)
+            and all("HTTP 403" in error for error in errors)):
+        print("みずほ銀行の直接取得がHTTP 403のため、楽天銀行の公表結果で照合します。", flush=True)
+        return load_secondary_results(store, backfill_limit)
 
     previous = {key: store.max_issue(key) for key in GAMES}
     requests = {}
@@ -91,6 +97,72 @@ def load_results(store: Store, backfill_limit: int):
                         verified.add(game.key)
                 except Exception as error:
                     errors.append(f"{game.label} 第{issue}回: 公式結果検証失敗 ({type(error).__name__})")
+    return added, fetched, verified, new_draws, errors
+
+
+def load_secondary_results(store: Store, backfill_limit: int):
+    """Use Rakuten Bank's published draw tables when Mizuho blocks all requests.
+
+    The source URL is retained and displayed. Never claim these to be direct
+    issuing-bank responses. Past frozen predictions are never recreated.
+    """
+    today = datetime.now(JST).date()
+    month_now = today.year * 12 + today.month - 1
+    added = fetched = 0
+    verified = set()
+    new_draws = {key: [] for key in GAMES}
+    errors = []
+    for key, game in GAMES.items():
+        previous = store.max_issue(key)
+        latest_known = store.latest_draw(key)
+        earliest = (date.fromisoformat(latest_known["date"])
+                    if latest_known else today - timedelta(days=65))
+        first_month = earliest.year * 12 + earliest.month - 1
+        if month_now - first_month > 11:
+            errors.append(f"{game.label}: 12か月以上のデータ欠損のため、手動確認が必要です")
+            continue
+        collected = {}
+        game_failed = False
+        for value in range(first_month, month_now + 1):
+            year, m0 = divmod(value, 12)
+            month = m0 + 1
+            try:
+                draws = fetch_month(game, year, month)
+                fetched += 1
+                for draw in draws:
+                    old = collected.get(draw["issue"])
+                    if old is not None and old != draw:
+                        raise SecondarySourceError(f"{game.label}: conflicting draw #{draw['issue']}")
+                    collected[draw["issue"]] = draw
+            except SecondarySourceError as error:
+                errors.append(f"{game.label} {year}-{month:02d}: 二次情報源の取得失敗 ({error})")
+                game_failed = True
+        if game_failed or not collected:
+            if not game_failed:
+                errors.append(f"{game.label}: 二次情報源に結果がありません")
+            continue
+        latest = max(collected)
+        if latest < previous:
+            errors.append(f"{game.label}: 二次情報源の回号が保存済みより古い")
+            continue
+        missing = set(range(previous + 1, latest + 1)) - set(collected) if previous else set()
+        if missing:
+            errors.append(f"{game.label}: 未取得回が存在します ({min(missing)}～{max(missing)}回)")
+            continue
+        try:
+            for issue in sorted(collected):
+                if issue <= previous:
+                    continue
+                if previous == 0 and issue < sorted(collected)[-backfill_limit]:
+                    continue
+                draw = collected[issue]
+                inserted = store.add_draw(game, draw)
+                added += int(inserted)
+                if inserted and previous:
+                    new_draws[key].append(draw)
+            verified.add(key)
+        except Exception as error:
+            errors.append(f"{game.label}: 保存・検証失敗 ({type(error).__name__}: {error})")
     return added, fetched, verified, new_draws, errors
 
 
