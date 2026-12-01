@@ -35,7 +35,11 @@ jobs:
                       content = res.read(800_000)
                       status = res.status
                       text = content.decode('utf-8', errors='replace')
-                      draws = len(re.findall(r'第\\s*0*\\d+回', text))
+                      draws = len(re.findall(r'第[0-9０-９]{3,6}回', text))
+                      for marker in ['回号', '当せん番号', '抽せん日']:
+                          match = re.search(marker, text)
+                          if match:
+                              print(game, marker, re.sub(r'\\s+', ' ', text[match.start():match.start()+650]))
                       print(f'{game}: HTTP {status}, bytes={len(content)}, draw_matches={draws}, table_tags={text.count("<table")}')
                       if status != 200 or draws == 0:
                           failed.append(game)
