@@ -234,7 +234,7 @@ def render(game, draw, settled, record, picks, model_report, performance, financ
     if draw["source"].startswith("https://takarakuji.rakuten.co.jp/"):
         section(
             "結果データの出典",
-            f"[楽天銀行『楽天×宝くじ』の公表結果]({draw['source']})\\n"
+            f"[楽天銀行『楽天×宝くじ』の公表結果]({draw['source']})\n"
             "みずほ銀行の直接取得が拒否されたため、販売事業者の公表情報を使用。"
         )
     else:
