@@ -231,7 +231,14 @@ def render(game, draw, settled, record, picks, model_report, performance, financ
             f"モデル検証：{model_report.get('validation_rounds', 0)}回\n"
             f"{decision}",
         )
-    section("公式データ", f"[みずほ銀行の当せん結果]({draw['source']})")
+    if draw["source"].startswith("https://takarakuji.rakuten.co.jp/"):
+        section(
+            "結果データの出典",
+            f"[楽天銀行『楽天×宝くじ』の公表結果]({draw['source']})\n"
+            "みずほ銀行の直接取得が拒否されたため、販売事業者の公表情報を使用。"
+        )
+    else:
+        section("公式データ", f"[みずほ銀行の当せん結果]({draw['source']})")
     return discord_payload({"embeds": [{
         "title": title,
         "color": GAME_COLORS[game.key],

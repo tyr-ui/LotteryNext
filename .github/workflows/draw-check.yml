@@ -7,6 +7,7 @@ on:
   schedule:
     - cron: '30 12 * * 1-5' # 21:30 JST, Monday-Friday
     - cron: '30 15 * * 1-5' # 00:30 JST retry for the preceding draw day
+    - cron: '30 23 * * 1-5' # 08:30 JST Tuesday-Saturday catch-up
   workflow_dispatch:
     inputs:
       preview_game:
@@ -48,6 +49,11 @@ jobs:
             curl -LsS --max-time 12 --output /dev/null \
               --write-out '%{url_effective}: HTTP %{http_code} (%{content_type})\n' "$url" || true
           done
+      - name: Alert Discord when result collection fails
+        if: ${{ failure() && steps.collect.outcome == 'failure' }}
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL || secrets.LOTTERY_DISCORD_WEBHOOK }}
+        run: PYTHONPATH=src python -m lottery.incident
       - name: Save confirmed forecasts and notification queue
         id: checkpoint
         if: ${{ !cancelled() && steps.collect.outcome != 'skipped' }}

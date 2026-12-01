@@ -60,7 +60,7 @@ class Store:
                 and json.loads(existing["numbers"]) == draw["numbers"]
                 and json.loads(existing["bonus"]) == draw["bonus"]
                 and existing["carryover"] == draw["carryover"]
-                and existing["source"] == draw["source"]
+                # Source publication may change without changing the actual draw.
                 and json.loads(existing["payouts"]) == draw.get("payouts", {})
             )
             if not same:
