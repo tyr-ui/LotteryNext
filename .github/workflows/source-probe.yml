@@ -11,6 +11,22 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Run all existing unit tests
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - name: Verify backfill using a temporary database (no Discord posts)
+        env:
+          PYTHONPATH: src
+        run: |
+          python - <<'PY'
+          import os, shutil, tempfile
+          from pathlib import Path
+          from lottery.app import prepare
+          with tempfile.TemporaryDirectory() as t:
+              db = Path(t)/'lottery.sqlite3'
+              shutil.copy2('data/lottery.sqlite3', db)
+              result = prepare(db_path=str(db), backfill_limit=90)
+              print('Safe preparation result:', result)
+          PY
       - name: Run parsing tests on actual published result pages
         env:
           PYTHONPATH: src
