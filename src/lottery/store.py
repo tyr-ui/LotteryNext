@@ -25,6 +25,7 @@ class Store:
         CREATE TABLE IF NOT EXISTS notifications(game TEXT NOT NULL, issue INTEGER NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY(game,issue));
         CREATE TABLE IF NOT EXISTS notification_queue(game TEXT NOT NULL, issue INTEGER NOT NULL, message TEXT NOT NULL, queued_at TEXT NOT NULL, PRIMARY KEY(game,issue));
         CREATE TABLE IF NOT EXISTS run_log(id INTEGER PRIMARY KEY, at TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS morning_reports(day TEXT PRIMARY KEY, sent_at TEXT NOT NULL, message_id TEXT NOT NULL);
         ''')
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(records)")}
         for column, definition in (
@@ -195,5 +196,15 @@ class Store:
                 straight+=sum(bool(x['straight']) for x in details);box+=sum(x['box'] is True for x in details)
                 won_rounds+=any(x['straight'] or x['box'] for x in details)
         return {"rounds":rounds,"picks":total,"avg_main_matches":round(hits/total,4) if total else None,"bonus_matches":bonus,"straight_hits":straight,"box_hits":box,"hit_rounds":won_rounds}
+    def morning_sent(self, day: str) -> bool:
+        return self.db.execute("SELECT 1 FROM morning_reports WHERE day=?", (day,)).fetchone() is not None
+
+    def mark_morning_sent(self, day: str, sent_at: str, message_id: str) -> None:
+        with self.db:
+            self.db.execute(
+                "INSERT OR IGNORE INTO morning_reports(day,sent_at,message_id) VALUES(?,?,?)",
+                (day, sent_at, message_id),
+            )
+
     def log(self,at,status,detail):self.db.execute("INSERT INTO run_log(at,status,detail) VALUES(?,?,?)",(at,status,detail));self.db.commit()
     def close(self):self.db.close()
