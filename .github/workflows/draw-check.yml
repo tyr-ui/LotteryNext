@@ -98,10 +98,10 @@ jobs:
       - name: Report walk-forward model evaluation
         run: PYTHONPATH=src python -m lottery.backtest
       - name: Send one labelled Discord layout preview
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.preview_game != 'none') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[discord-preview]')) }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.preview_game != 'none') || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[discord-preview]') || contains(github.event.head_commit.message, '[morning-preview]'))) }}
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL || secrets.LOTTERY_DISCORD_WEBHOOK }}
-          PREVIEW_GAME: ${{ inputs.preview_game || 'loto7' }}
+          PREVIEW_GAME: ${{ contains(github.event.head_commit.message, '[morning-preview]') && 'morning' || inputs.preview_game || 'loto7' }}
         run: |
           if [ "$PREVIEW_GAME" = "morning" ]; then
             PYTHONPATH=src python -m lottery.morning --preview
