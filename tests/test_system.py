@@ -102,6 +102,9 @@ class EngineTests(unittest.TestCase):
                     self.assertEqual(decoded.call_count, len(history) + report["test_rounds"])
                 self.assertEqual(report["test_rounds"], 40)
                 self.assertEqual(backtest(game, history[:29])["test_rounds"], 0)
+                for invalid in (0, -1):
+                    with self.assertRaises(ValueError):
+                        backtest(game, history, min_train=invalid)
 
     def test_model_selection_requires_enough_unseen_rounds(self):
         history=[]

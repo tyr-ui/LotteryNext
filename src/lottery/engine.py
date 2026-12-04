@@ -110,6 +110,8 @@ def random_baseline(game: Game) -> float:
 
 def backtest(game: Game, history: list[dict], min_train: int=30) -> dict:
     """Chronological walk-forward test; every draw is scored using earlier draws only."""
+    if min_train < 1:
+        raise ValueError("min_train must be positive")
     observations={UNIFORM:[],FREQUENCY:[]}
     counts = _number_counts(game)
     if min_train < len(history):
