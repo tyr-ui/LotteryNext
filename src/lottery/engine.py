@@ -18,18 +18,36 @@ def _rng(key: str, issue: int, last_issue: int, model: str) -> random.Random:
     seed = int.from_bytes(hashlib.sha256(f"{key}:{issue}:{last_issue}:{model}".encode()).digest()[:8], "big")
     return random.Random(seed)
 
+def _number_counts(game):
+    return Counter() if game.maximum else [Counter() for _ in range(game.width)]
+
+def _add_numbers(game, counts, numbers):
+    if game.maximum:
+        counts.update(numbers)
+    else:
+        for i in range(game.width):
+            counts[i][numbers[i]] += 1
+
+def _weights(game, counts):
+    if game.maximum:
+        return [1 + counts[n] for n in range(1, game.maximum + 1)]
+    return [[1 + counts[i][str(n)] for n in range(10)] for i in range(game.width)]
+
+def _decode(value):
+    return json.loads(value) if isinstance(value, str) else value
+
 def generate(game: Game, target_issue: int, last_issue: int, history=(), model=UNIFORM) -> list:
     """Generate five distinct, reproducible picks. Frequencies are an experimental candidate only."""
-    r = _rng(game.key, target_issue, last_issue, model)
     weights = None
     if model == FREQUENCY and history:
-        draws = [json.loads(d["numbers"]) if isinstance(d["numbers"], str) else d["numbers"] for d in history]
-        if game.maximum:
-            c = Counter(n for draw in draws for n in draw)
-            weights = [1 + c[n] for n in range(1, game.maximum + 1)]
-        else:
-            c = [Counter(draw[i] for draw in draws) for i in range(game.width)]
-            weights = [[1 + c[i][str(n)] for n in range(10)] for i in range(game.width)]
+        counts = _number_counts(game)
+        for draw in history:
+            _add_numbers(game, counts, _decode(draw["numbers"]))
+        weights = _weights(game, counts)
+    return _generate_weighted(game, target_issue, last_issue, model, weights)
+
+def _generate_weighted(game, target_issue, last_issue, model, weights):
+    r = _rng(game.key, target_issue, last_issue, model)
     if game.maximum:
         choices = set()
         while len(choices) < 5:
@@ -92,15 +110,24 @@ def random_baseline(game: Game) -> float:
 
 def backtest(game: Game, history: list[dict], min_train: int=30) -> dict:
     """Chronological walk-forward test; every draw is scored using earlier draws only."""
+    if min_train < 1:
+        raise ValueError("min_train must be positive")
     observations={UNIFORM:[],FREQUENCY:[]}
+    counts = _number_counts(game)
+    if min_train < len(history):
+        for draw in history[:min_train]:
+            _add_numbers(game, counts, _decode(draw["numbers"]))
     for i in range(min_train,len(history)):
-        train=history[:i];target=history[i]
-        numbers = json.loads(target["numbers"]) if isinstance(target["numbers"], str) else target["numbers"]
-        bonus = json.loads(target["bonus"]) if isinstance(target["bonus"], str) else target["bonus"]
+        target=history[i]
+        numbers = _decode(target["numbers"])
+        bonus = _decode(target["bonus"])
         actual={"numbers":numbers,"bonus":bonus}
         for model in observations:
-            picks=generate(game,target['issue'],train[-1]['issue'],train,model)
+            weights = _weights(game, counts) if model == FREQUENCY else None
+            picks=_generate_weighted(game,target['issue'],history[i-1]['issue'],model,weights)
             observations[model].append(score_picks(game,picks,actual))
+        # The target becomes training data only after both predictions are scored.
+        _add_numbers(game, counts, numbers)
     baseline=random_baseline(game)
     out={"baseline_score_per_draw":round(baseline,5),"test_rounds":len(observations[UNIFORM]),"models":{}}
     for model,scores in observations.items():

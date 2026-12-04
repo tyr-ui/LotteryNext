@@ -7,7 +7,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from lottery.app import deliver, prepare
-from lottery.engine import generate, assess, backtest, random_baseline, select_model
+from lottery.engine import generate, assess, backtest, random_baseline, select_model, score_picks
 from lottery.games import GAMES
 from lottery.notifier import post_discord, render, yen
 from lottery.official import fetch, index_entries, parse_draw, parse_japanese_date, OfficialDataError
@@ -74,6 +74,37 @@ class EngineTests(unittest.TestCase):
         self.assertIn('uniform-v1',result['models']);self.assertIn('frequency-v1',result['models'])
         self.assertIn('frequency_minus_uniform',result)
         self.assertGreater(random_baseline(GAMES['loto6']),0)
+
+    def test_incremental_backtest_matches_prefix_recomputation_for_all_games(self):
+        import random
+        rng = random.Random(417)
+        for game in GAMES.values():
+            with self.subTest(game=game.key):
+                history = []
+                for issue in range(1, 71):
+                    if game.maximum:
+                        draw = rng.sample(range(1, game.maximum + 1), game.width + game.bonus_count)
+                        numbers, bonus = draw[:game.width], draw[game.width:]
+                    else:
+                        numbers, bonus = ''.join(str(rng.randrange(10)) for _ in range(game.width)), []
+                    history.append(dict(issue=issue, numbers=json.dumps(numbers), bonus=json.dumps(bonus)))
+                expected = []
+                for i in range(30, len(history)):
+                    target = history[i]
+                    actual = {key: json.loads(target[key]) for key in ("numbers", "bonus")}
+                    for model in ("uniform-v1", "frequency-v1"):
+                        picks = generate(game, target["issue"], history[i-1]["issue"], history[:i], model)
+                        expected.append((game, picks, actual))
+                with patch("lottery.engine.score_picks", wraps=score_picks) as scored:
+                    with patch("lottery.engine.json.loads", wraps=json.loads) as decoded:
+                        report = backtest(game, history)
+                    self.assertEqual([c.args for c in scored.call_args_list], expected)
+                    self.assertEqual(decoded.call_count, len(history) + report["test_rounds"])
+                self.assertEqual(report["test_rounds"], 40)
+                self.assertEqual(backtest(game, history[:29])["test_rounds"], 0)
+                for invalid in (0, -1):
+                    with self.assertRaises(ValueError):
+                        backtest(game, history, min_train=invalid)
 
     def test_model_selection_requires_enough_unseen_rounds(self):
         history=[]
