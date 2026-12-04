@@ -96,7 +96,17 @@ jobs:
             git push origin HEAD:refs/heads/main
           fi
       - name: Report walk-forward model evaluation
-        run: PYTHONPATH=src python -m lottery.backtest
+        run: PYTHONPATH=src python -m lottery.backtest --cache data/backtest-report.json
+      - name: Save reusable evaluation report
+        continue-on-error: true
+        run: |
+          if test -f data/backtest-report.json; then
+            git add -- data/backtest-report.json
+            if ! git diff --cached --quiet -- data/backtest-report.json; then
+              git commit -m 'chore: cache deterministic lottery evaluation' -- data/backtest-report.json
+              git push origin HEAD:refs/heads/main
+            fi
+          fi
       - name: Send one labelled Discord layout preview
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.preview_game != 'none') || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[discord-preview]') || contains(github.event.head_commit.message, '[morning-preview]'))) }}
         env:
