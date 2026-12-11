@@ -68,8 +68,10 @@ class NotificationTests(unittest.TestCase):
                     self.assertIn("仮想収支｜予想どおり購入した場合", text)
                 if key == "numbers3":
                     self.assertIn("ミニ **", text)
+                    self.assertIn("ミニ的中 **", text)
                 if key == "numbers4":
                     self.assertNotIn("ミニ **", text)
+                    self.assertNotIn("ミニ的中 **", text)
                 self.assertNotIn("バックテスト", text)
 
     def test_lotto_settlement_keeps_numbers_bonus_grade_and_dated_records(self):
