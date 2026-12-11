@@ -1,7 +1,7 @@
 """Hypothetical lottery ticket returns using only frozen, settled forecasts.
 
 READ-ONLY: never records purchases and never assumes users actually bought tickets.
-Each eligible ticket is 200 JPY. Numbers straight and BOX are distinct tickets;
+Each eligible Numbers ticket is 200 JPY (Loto7 is 300 JPY). Straight and BOX are distinct tickets;
 a straight+BOX scenario buys both at 200 JPY each, NOT a 200-JPY SET ticket.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 from .games import GAMES, Game
 from .store import Store
 
-TICKET_PRICE = 200
+PRICE_PER_TICKET = {key: (300 if key == 'loto7' else 200) for key in GAMES}
 
 
 def _blank() -> dict:
@@ -22,7 +22,7 @@ def _blank() -> dict:
 
 def _buy(bucket: dict, *, matched: bool, payout: int | None, game: str, issue: int, kind: str) -> None:
     bucket["tickets"] += 1
-    bucket["spent"] += TICKET_PRICE
+    bucket["spent"] += PRICE_PER_TICKET[game]
     if not matched:
         return
     bucket["hits"] += 1
@@ -108,12 +108,12 @@ def simulate(store: Store, game: Game, *, through_issue: int | None = None) -> d
         "first_issue": first_issue,
         "latest": latest,
         "total": {k: _finish(v) for k, v in total.items()},
-        "unit_price_yen": TICKET_PRICE,
+        "unit_price_yen": PRICE_PER_TICKET[game.key],
         "actual_purchases_included": False,
         "assumption": (
             "Each pre-generated frozen pick was bought separately as STRAIGHT and/or BOX"
             if not game.maximum
-            else "Five pre-generated frozen picks were bought at 200 yen each"
+            else f"Five pre-generated frozen picks were bought at {PRICE_PER_TICKET[game.key]} yen each"
         ),
     }
 
