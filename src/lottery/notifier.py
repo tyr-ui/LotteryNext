@@ -203,7 +203,9 @@ def render(game, draw, settled, record, picks, model_report, performance, financ
             "予想の通算成績｜実運用",
             f"照合 **{performance['rounds']}回**\n"
             f"ストレート的中 **{performance['straight_hits']}件**\n"
-            f"BOX的中 **{performance['box_hits']}件**",
+            f"BOX的中 **{performance['box_hits']}件**"
+            + (f"\nミニ的中 **{simulated['total']['mini']['hits']}件**"
+               if game.key == "numbers3" and simulated is not None else ""),
         )
 
     if game.key not in ("loto6", "loto7"):
