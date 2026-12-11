@@ -209,7 +209,8 @@ def render_notification(store: Store, game: Game, draw: dict, forecast=None):
     return render(
         game, draw, settlement_lines(store, game, draw["issue"]), store.record(game.key),
         picks, report, store.performance(game.key), store.real_financials(game.key),
-        simulate(store, game, through_issue=draw["issue"]),
+        (simulate(store, game, through_issue=draw["issue"])
+         if game.key not in ("loto6", "loto7") else None),
     )
 
 
