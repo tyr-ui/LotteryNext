@@ -41,9 +41,9 @@ class OfficialTests(unittest.TestCase):
         self.assertEqual(parse_draw(raw,GAMES['numbers3'],7110,date(2026,11,9))['numbers'],'005')
         self.assertEqual(parse_draw(raw,GAMES['numbers4'],7110,date(2026,11,9))['numbers'],'0042')
         raw=("A50\n第7110回ナンバーズ,宝くじ,令和8年11月9日,会場\n"
-             "ナンバーズ３抽せん数字,112\nストレート,112,1口,57800円\nボックス,3口,9600円\n販売実績額,1円\n"
+             "ナンバーズ３抽せん数字,112\nストレート,112,1口,57800円\nボックス,3口,9600円\nミニ,3口,8200円\n販売実績額,1円\n"
              "ナンバーズ４抽せん数字,1234\nストレート,1234,1口,1000000円\nボックス,3口,40000円\n販売実績額,2円\n").encode('shift_jis')
-        self.assertEqual(parse_draw(raw,GAMES['numbers3'],7110,date(2026,11,9))['payouts'],{'straight':57800,'box':9600})
+        self.assertEqual(parse_draw(raw,GAMES['numbers3'],7110,date(2026,11,9))['payouts'],{'straight':57800,'box':9600,'mini':8200})
         self.assertEqual(parse_draw(raw,GAMES['numbers4'],7110,date(2026,11,9))['payouts'],{'straight':1000000,'box':40000})
 
     def test_loto_payout_conditions_do_not_overwrite_prize(self):
