@@ -97,15 +97,16 @@ jobs:
           fi
       - name: Report walk-forward model evaluation
         run: PYTHONPATH=src python -m lottery.backtest --cache data/backtest-report.json
-      - name: Save reusable evaluation report
+      - name: Audit actual and frozen consecutive-number patterns (read-only)
+        continue-on-error: true
+        run: PYTHONPATH=src python -m lottery.pattern_audit --db data/lottery.sqlite3 --output data/pattern-audit.json
+      - name: Save reusable evaluation and audit reports
         continue-on-error: true
         run: |
-          if test -f data/backtest-report.json; then
-            git add -- data/backtest-report.json
-            if ! git diff --cached --quiet -- data/backtest-report.json; then
-              git commit -m 'chore: cache deterministic lottery evaluation' -- data/backtest-report.json
-              git push origin HEAD:refs/heads/main
-            fi
+          git add -- data/backtest-report.json data/pattern-audit.json
+          if ! git diff --cached --quiet -- data/backtest-report.json data/pattern-audit.json; then
+            git commit -m 'chore: update reusable evaluation and read-only pattern audit'
+            git push origin HEAD:refs/heads/main
           fi
       - name: Send one labelled Discord layout preview
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.preview_game != 'none') || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[discord-preview]') || contains(github.event.head_commit.message, '[morning-preview]'))) }}
