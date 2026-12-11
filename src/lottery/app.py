@@ -17,6 +17,7 @@ from .games import GAMES, Game
 from .notifier import format_pick, post_discord, render
 from .official import OfficialDataError, draw_url, fetch, get_index, parse_draw
 from .rakuten_source import SecondarySourceError, fetch_month
+from .simulation import simulate
 from .store import Store
 
 DEFAULT_DB = "data/lottery.sqlite3"
@@ -208,6 +209,7 @@ def render_notification(store: Store, game: Game, draw: dict, forecast=None):
     return render(
         game, draw, settlement_lines(store, game, draw["issue"]), store.record(game.key),
         picks, report, store.performance(game.key), store.real_financials(game.key),
+        simulate(store, game, through_issue=draw["issue"]),
     )
 
 

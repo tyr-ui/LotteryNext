@@ -58,7 +58,7 @@ class NotificationTests(unittest.TestCase):
                     self.assertTrue(row.isascii())
                     self.assertLessEqual(len(row), 23)
                 text = json.dumps(payload, ensure_ascii=False)
-                for required in ("当せん結果", "前回予想の照合", "過去最高記録", "通算成績", "実際の購入・収支",
+                for required in ("当せん結果", "前回予想の照合", "過去最高記録", "通算成績", "仮想収支｜予想どおり購入した場合",
                                  "2026-11-06 21:30 JST", "学習最終：第10回", draw["source"]):
                     self.assertIn(required, text)
                 self.assertNotIn("バックテスト", text)
@@ -89,7 +89,16 @@ class NotificationTests(unittest.TestCase):
         self.assertIn("**1番** `001`\nストレート **的中**\nBOX **的中**", settlement)
         self.assertIn("**2番** `010`\nストレート **1桁一致**\nBOX **的中**", settlement)
         self.assertIn("**3番** `111`\nストレート **1桁一致**\nBOX **購入不可**", settlement)
-        self.assertIn("収支 **-200円**", card["fields"][5]["value"])
+        self.assertIn("仮想収支｜予想どおり購入した場合", card["fields"][5]["name"])
+        self.assertIn("当せん金データ不足により未確定", card["fields"][5]["value"])
+        self.assertNotIn("実際の購入・収支", json.dumps(card, ensure_ascii=False))
+        # Recording a real purchase must not alter hypothetical return scenarios.
+        hypothetical = card["fields"][5]["value"]
+        self.store.record_purchase("numbers3", 10, "321", "straight", 200)
+        card_after = render_notification(
+            self.store, game, draw, self.store.prediction("numbers3", 11)
+        )["embeds"][0]
+        self.assertEqual(hypothetical, card_after["fields"][5]["value"])
 
     def test_missing_carryover_is_not_reported_as_zero_or_none(self):
         game, draw = self.saved_game("loto7", carryover=None)

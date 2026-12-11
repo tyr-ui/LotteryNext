@@ -127,7 +127,8 @@ def best_record(record, field: str, label: str, unit: str) -> str:
     )
 
 
-def render(game, draw, settled, record, picks, model_report, performance, financials) -> dict:
+def render(game, draw, settled, record, picks, model_report, performance, financials,
+           simulated=None) -> dict:
     """One full-width card per game; numeric rows stay short for mobile clients."""
     fields = []
 
@@ -205,16 +206,46 @@ def render(game, draw, settled, record, picks, model_report, performance, financ
             f"BOX的中 **{performance['box_hits']}件**",
         )
 
-    net = financials["net"]
-    net_text = ("-" + yen(abs(net))) if net < 0 else yen(net)
-    section(
-        "実際の購入・収支",
-        f"購入記録 **{financials['tickets']}口**\n"
-        f"費用 {yen(financials['cost'])}\n"
-        f"当せん金 {yen(financials['prize'])}\n"
-        f"収支 **{net_text}**\n"
-        "購入記録のある分だけを集計します。",
-    )
+    # The bot does not know what the user purchased. Show scenario accounting
+    # only for forecasts locked before their corresponding published draw.
+    if simulated and simulated["settled_forecast_rounds"]:
+        modes = (
+            [("five", "5口")]
+            if game.maximum
+            else [("straight", "ストレート5口"), ("box", "BOX5口"),
+                  ("both", "両方各5口")]
+        )
+
+        def line(label, entry):
+            net = entry["net"]
+            net_label = (
+                ("+" if net > 0 else "-" if net < 0 else "") + yen(abs(net))
+                if net is not None else "当せん金データ不足により未確定"
+            )
+            return (
+                f"{label}：{entry['tickets']}口／支出{yen(entry['spent'])}／"
+                f"当せん{yen(entry['prize'])}／差引 **{net_label}**"
+            )
+
+        latest = simulated["latest"]
+        scenario_lines = [f"**今回・第{latest['issue']}回**"]
+        scenario_lines.extend(line(label, latest["scenarios"][key]) for key, label in modes)
+        scenario_lines.append(
+            f"**通算・事前予想を照合できた{simulated['settled_forecast_rounds']}回**"
+        )
+        scenario_lines.extend(line(label, simulated["total"][key]) for key, label in modes)
+        scenario_lines.append(
+            "※予想どおり毎回購入したと仮定。実際の購入・入金ではありません。"
+            + ("ストレートとBOXを両方買う場合は別々に1口200円です。"
+               if not game.maximum else "")
+        )
+        section("仮想収支｜予想どおり購入した場合", "\n".join(scenario_lines))
+    else:
+        section(
+            "仮想収支｜予想どおり購入した場合",
+            "抽せん前の確定予想と当せん結果が揃った回はありません。"
+            "実際の購入・収支は記録していません。",
+        )
     if picks is not None:
         model_label = {"uniform-v1": "一様モデル", "frequency-v1": "頻度モデル"}.get(
             picks["model"], picks["model"]
