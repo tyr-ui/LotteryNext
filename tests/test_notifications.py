@@ -58,9 +58,18 @@ class NotificationTests(unittest.TestCase):
                     self.assertTrue(row.isascii())
                     self.assertLessEqual(len(row), 23)
                 text = json.dumps(payload, ensure_ascii=False)
-                for required in ("当せん結果", "前回予想の照合", "過去最高記録", "通算成績", "仮想収支｜予想どおり購入した場合",
+                for required in ("当せん結果", "前回予想の照合", "過去最高記録", "通算成績",
                                  "2026-11-06 21:30 JST", "学習最終：第10回", draw["source"]):
                     self.assertIn(required, text)
+                if key in ("loto6", "loto7"):
+                    self.assertNotIn("仮想収支", text)
+                    self.assertNotIn("購入額", text)
+                else:
+                    self.assertIn("仮想収支｜予想どおり購入した場合", text)
+                if key == "numbers3":
+                    self.assertIn("ミニ **", text)
+                if key == "numbers4":
+                    self.assertNotIn("ミニ **", text)
                 self.assertNotIn("バックテスト", text)
 
     def test_lotto_settlement_keeps_numbers_bonus_grade_and_dated_records(self):
@@ -78,7 +87,7 @@ class NotificationTests(unittest.TestCase):
         records = card["fields"][3]["value"]
         self.assertIn("最高等級：**2等**", records)
         self.assertEqual(records.count("第10回（2026-11-06）"), 3)
-        self.assertIn("履歴不足のため一様モデルを維持", card["fields"][6]["value"])
+        self.assertIn("履歴不足のため一様モデルを維持", card["fields"][5]["value"])
 
     def test_numbers_keep_leading_zero_and_separate_straight_box_and_unavailable(self):
         game, draw = self.saved_game("numbers3", picks=["001", "010", "111", "002", "321"])
@@ -89,6 +98,8 @@ class NotificationTests(unittest.TestCase):
         self.assertIn("**1番** `001`\nストレート **的中**\nBOX **的中**", settlement)
         self.assertIn("**2番** `010`\nストレート **1桁一致**\nBOX **的中**", settlement)
         self.assertIn("**3番** `111`\nストレート **1桁一致**\nBOX **購入不可**", settlement)
+        self.assertIn("ミニ **的中（下2桁）**", settlement)
+        self.assertIn("ミニ **不一致**", settlement)
         self.assertIn("仮想収支｜予想どおり購入した場合", card["fields"][5]["name"])
         self.assertIn("当せん金データ不足により未確定", card["fields"][5]["value"])
         self.assertNotIn("実際の購入・収支", json.dumps(card, ensure_ascii=False))
