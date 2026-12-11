@@ -47,6 +47,16 @@ PYTHONPATH=src python -m lottery.app preview --game loto7
 
 通常の定期実行は表示テストを送りません。Actionsの手動実行で `preview_game=morning` を選択すると、朝の通知を表示テストとして送信できます。テストは1日1回の送信済み判定を変更しません。開発時はコミットメッセージに `[discord-preview]` を付けたmainへのpushでもロト7の表示テストを1件だけ送れます。
 
+## 連番の読み取り専用監査
+
+予想の連番が少ないように見える場合も、当せん確率を上げる根拠のない番号変更は行いません。予想生成・事前確定履歴を変更せず、ロト6・ロト7・ミニロトの「本数字が2/3/4連番以上を含む割合」を、過去の当せん結果・保存済み5口・公正なくじの厳密な理論確率で別々に比較できます。
+
+`data/pattern-audit.json` は既存の定期GitHub Actionsから更新されるJSONレポートです（予測モデルに影響なし）。詳細な調査判断は [2026-12-11の分析・OSS比較](docs/RESEARCH_2026-12-11.md) を参照してください。
+
+```bash
+PYTHONPATH=src python -m lottery.pattern_audit --db data/lottery.sqlite3 --output data/pattern-audit.json
+```
+
 ## データと制約
 
 - データ提供元: [みずほ銀行 当せん番号案内](https://www.mizuhobank.co.jp/takarakuji/check/)
