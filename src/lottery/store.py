@@ -26,6 +26,10 @@ class Store:
         CREATE TABLE IF NOT EXISTS notification_queue(game TEXT NOT NULL, issue INTEGER NOT NULL, message TEXT NOT NULL, queued_at TEXT NOT NULL, PRIMARY KEY(game,issue));
         CREATE TABLE IF NOT EXISTS run_log(id INTEGER PRIMARY KEY, at TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS morning_reports(day TEXT PRIMARY KEY, sent_at TEXT NOT NULL, message_id TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS numbers3_mini_payouts(
+            issue INTEGER PRIMARY KEY, amount INTEGER NOT NULL CHECK(amount>=0),
+            source TEXT NOT NULL
+        );
         ''')
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(records)")}
         for column, definition in (
@@ -72,6 +76,39 @@ class Store:
         self.db.execute("INSERT INTO draws VALUES(?,?,?,?,?,?,?,?)", values)
         self.db.commit()
         return True
+    def save_numbers3_mini_payout(self, draw: dict) -> bool:
+        """Record independently published historical MINI payout without changing any draw."""
+        issue = draw["issue"]
+        mini = draw.get("payouts", {}).get("mini")
+        if not isinstance(mini, int) or mini < 0:
+            raise ValueError("numbers3 MINI payout absent or invalid")
+        old = self.db.execute(
+            "SELECT date,numbers,payouts FROM draws WHERE game='numbers3' AND issue=?",
+            (issue,),
+        ).fetchone()
+        if old is None:
+            raise ValueError(f"numbers3 #{issue}: no stored draw to verify")
+        if old["date"] != draw["date"] or json.loads(old["numbers"]) != draw["numbers"]:
+            raise StoredDataConflict(f"numbers3 #{issue}: published MINI draw mismatch")
+        original = json.loads(old["payouts"])
+        if "mini" in original:
+            if original["mini"] != mini:
+                raise StoredDataConflict(f"numbers3 #{issue}: MINI payout mismatch")
+            return False
+        previous = self.db.execute(
+            "SELECT amount FROM numbers3_mini_payouts WHERE issue=?", (issue,),
+        ).fetchone()
+        if previous is not None:
+            if previous["amount"] != mini:
+                raise StoredDataConflict(f"numbers3 #{issue}: historical MINI payout conflict")
+            return False
+        with self.db:
+            self.db.execute(
+                "INSERT INTO numbers3_mini_payouts(issue,amount,source) VALUES(?,?,?)",
+                (issue, mini, draw["source"]),
+            )
+        return True
+
     def known_issues(self,key): return {r[0] for r in self.db.execute("SELECT issue FROM draws WHERE game=?",(key,))}
     def max_issue(self, key):
         row=self.db.execute("SELECT MAX(issue) AS n FROM draws WHERE game=?",(key,)).fetchone();return row['n'] or 0

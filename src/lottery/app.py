@@ -171,7 +171,9 @@ def settlement_lines(store: Store, game: Game, issue: int):
     prediction = store.prediction(game.key, issue)
     if not prediction or not prediction["results"]:
         return []
-    results = json.loads(prediction["results"])["picks"]
+    settled = json.loads(prediction["results"])
+    results = settled["picks"]
+    actual_number = settled["draw"]["numbers"] if game.key == "numbers3" else None
     picks = json.loads(prediction["picks"])
     lines = []
     for number, (pick, result) in enumerate(zip(picks, results), start=1):
@@ -190,6 +192,8 @@ def settlement_lines(store: Store, game: Game, issue: int):
             lines.append(
                 f"**{number}番** `{format_pick(game, pick)}`\n"
                 f"ストレート **{straight}**\nBOX **{box}**"
+                + (f"\nミニ **{'的中（下2桁）' if pick[-2:] == actual_number[-2:] else '不一致'}**"
+                   if game.key == "numbers3" else "")
             )
     return lines
 
@@ -209,7 +213,8 @@ def render_notification(store: Store, game: Game, draw: dict, forecast=None):
     return render(
         game, draw, settlement_lines(store, game, draw["issue"]), store.record(game.key),
         picks, report, store.performance(game.key), store.real_financials(game.key),
-        simulate(store, game, through_issue=draw["issue"]),
+        (simulate(store, game, through_issue=draw["issue"])
+         if game.key not in ("loto6", "loto7") else None),
     )
 
 

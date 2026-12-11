@@ -155,10 +155,11 @@ def parse_month(html: str, game: Game, year: int, month: int) -> list[dict]:
             if len(cells) < 2:
                 raise SecondarySourceError("missing rank prize")
             current["payouts"]["rank" + label[0]] = _yen(cells[-1])
-        elif label in ("ストレート", "ボックス") and not game.maximum:
+        elif label in (("ストレート", "ボックス", "ミニ") if game.key == "numbers3"
+                      else ("ストレート", "ボックス")) and not game.maximum:
             if len(cells) < 2:
                 raise SecondarySourceError("missing numbers prize")
-            current["payouts"]["straight" if label == "ストレート" else "box"] = _yen(cells[-1])
+            current["payouts"][{"ストレート": "straight", "ボックス": "box", "ミニ": "mini"}[label]] = _yen(cells[-1])
     finish()
     if not draws:
         raise SecondarySourceError(f"{game.key}: no published draw found in {year}-{month:02d}")
