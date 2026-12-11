@@ -102,10 +102,11 @@ def parse_draw(data: bytes, game: Game, issue: int, draw_date: date) -> dict:
                 break
             if (
                 payout_row
-                and payout_row[0] in ("ストレート", "ボックス")
+                and payout_row[0] in (("ストレート", "ボックス", "ミニ") if game.key == "numbers3"
+                                     else ("ストレート", "ボックス"))
                 and payout_row[-1].endswith("円")
             ):
-                key = "straight" if payout_row[0] == "ストレート" else "box"
+                key = {"ストレート": "straight", "ボックス": "box", "ミニ": "mini"}[payout_row[0]]
                 payouts[key] = int(re.sub(r"\D", "", payout_row[-1]))
         return {"issue": issue, "date": draw_date.isoformat(), "numbers": digits, "bonus": [], "carryover": None, "payouts": payouts, "source": draw_url(game, issue)}
     row = next((r for r in rows if r and r[0] == "本数字"), None)
