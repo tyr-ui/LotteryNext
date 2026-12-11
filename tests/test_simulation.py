@@ -9,7 +9,7 @@ from pathlib import Path
 
 from lottery.engine import assess
 from lottery.games import GAMES
-from lottery.simulation import simulate
+from lottery.simulation import simulate, all_games
 from lottery.store import Store
 
 
@@ -61,6 +61,62 @@ class HypotheticalReturnsTests(unittest.TestCase):
         self.assertEqual(output["total"]["both"]["prize"], 93_000)
         self.assertEqual(output["total"]["both"]["net"], 89_000)
         self.assertEqual(list(self.store.db.execute("SELECT * FROM purchases")), [])
+
+    def test_mini_pays_for_matching_last_two_digits_only(self):
+        self.put(
+            "numbers3", 10, "012",
+            ["512", "123", "405", "909", "245"],
+            {"straight": 79000, "box": 14000, "mini": 8200},
+        )
+        out = simulate(self.store, GAMES["numbers3"])
+        self.assertEqual(out["total"]["straight"]["hits"], 0)
+        self.assertEqual(out["total"]["box"]["hits"], 0)
+        self.assertEqual(out["total"]["mini"]["hits"], 1)
+        self.assertEqual(out["total"]["mini"]["tickets"], 5)
+        self.assertEqual(out["total"]["mini"]["spent"], 1000)
+        self.assertEqual(out["total"]["mini"]["prize"], 8200)
+        self.assertEqual(out["total"]["mini"]["net"], 7200)
+        self.assertEqual(out["total"]["both"]["net"], -2000)
+
+    def test_mini_missing_payout_fails_closed_when_last_two_match(self):
+        self.put(
+            "numbers3", 10, "012",
+            ["512", "123", "405", "909", "245"],
+            {"straight": 79000, "box": 14000},
+        )
+        out = simulate(self.store, GAMES["numbers3"])
+        self.assertIsNone(out["total"]["mini"]["net"])
+        self.assertFalse(out["total"]["mini"]["complete"])
+        self.assertEqual(out["total"]["mini"]["missing_payouts"],
+                         ["numbers3 #10 mini"])
+
+    def test_supplemental_mini_payout_is_used_without_rewriting_original_draw(self):
+        self.put(
+            "numbers3", 10, "012",
+            ["512", "123", "405", "909", "245"],
+            {"straight": 79000, "box": 14000},
+        )
+        draw_before = self.store.db.execute(
+            "SELECT * FROM draws WHERE game='numbers3' AND issue=10"
+        ).fetchone()
+        self.assertTrue(self.store.save_numbers3_mini_payout({
+            "issue": 10, "date": "2026-11-02", "numbers": "012",
+            "payouts": {"mini": 8200}, "source": "https://takarakuji.rakuten.co.jp/backnumber/numbers3/202611/",
+        }))
+        self.assertEqual(dict(draw_before), dict(self.store.db.execute(
+            "SELECT * FROM draws WHERE game='numbers3' AND issue=10"
+        ).fetchone()))
+        self.assertEqual(simulate(self.store, GAMES["numbers3"])["total"]["mini"]["net"], 7200)
+        self.assertFalse(self.store.save_numbers3_mini_payout({
+            "issue": 10, "date": "2026-11-02", "numbers": "012",
+            "payouts": {"mini": 8200}, "source": "https://takarakuji.rakuten.co.jp/backnumber/numbers3/202611/",
+        }))
+
+    def test_loto6_and_loto7_returns_are_excluded_from_cli_report(self):
+        games = all_games(self.store)["games"]
+        self.assertEqual(set(games), {"miniloto", "numbers3", "numbers4"})
+        self.assertNotIn("mini", games["numbers4"]["total"])
+        self.assertIn("mini", games["numbers3"]["total"])
 
     def test_numbers4_box_win_without_straight_win(self):
         self.put("numbers4", 21, "1234", ["1243", "9901", "7741", "4445", "9381"],
