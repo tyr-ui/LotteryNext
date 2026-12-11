@@ -25,6 +25,21 @@ class PublishedResultsTests(unittest.TestCase):
         self.assertEqual(draws[0]["carryover"], 38160052)
         self.assertEqual(draws[0]["source"], month_url(GAMES["loto6"], 2026, 11))
 
+    def test_numbers3_mini_payout_from_retailer_table(self):
+        html = """
+        <table><tr><th>回号</th><th>第7112回</th></tr>
+        <tr><th>抽せん日</th><td>2026/11/11</td></tr>
+        <tr><th>当せん番号</th><td>012</td></tr>
+        <tr><th>ストレート</th><td>100口</td><td>68,300円</td></tr>
+        <tr><th>ボックス</th><td>300口</td><td>18,000円</td></tr>
+        <tr><th>ミニ</th><td>500口</td><td>8,200円</td></tr></table>
+        """
+        draw = parse_month(html, GAMES["numbers3"], 2026, 11)[0]
+        self.assertEqual(draw["numbers"], "012")
+        self.assertEqual(
+            draw["payouts"], {"straight": 68300, "box": 18000, "mini": 8200}
+        )
+
     def test_numbers4_preserves_leading_zero(self):
         html = """
         <table><tr><th>回号</th><th>第7105回</th></tr>
