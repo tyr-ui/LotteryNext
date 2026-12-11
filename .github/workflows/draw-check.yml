@@ -103,7 +103,9 @@ jobs:
       - name: Save reusable evaluation and audit reports
         continue-on-error: true
         run: |
-          git add -- data/backtest-report.json data/pattern-audit.json
+          for file in data/backtest-report.json data/pattern-audit.json; do
+            if test -f "$file"; then git add -- "$file"; fi
+          done
           if ! git diff --cached --quiet -- data/backtest-report.json data/pattern-audit.json; then
             git commit -m 'chore: update reusable evaluation and read-only pattern audit'
             git push origin HEAD:refs/heads/main
