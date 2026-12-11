@@ -49,10 +49,10 @@ jobs:
               current=None
               amounts={}
               for row in parser.rows:
-                  label=re.sub(r'\\s+','',row[0])
+                  label=re.sub(r'\s+','',row[0])
                   cells=row[1:]
                   if label=='回号' and cells:
-                      m=re.fullmatch(r'第0*(\\d+)回',cells[0])
+                      m=re.fullmatch(r'第0*(\d+)回',cells[0])
                       if m: current=int(m.group(1))
                   if label=='ミニ' and current is not None and len(cells)>=2:
                       raw=cells[-1].replace(',','').replace('円','').strip()
