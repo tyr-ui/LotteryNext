@@ -37,6 +37,9 @@ jobs:
           python-version: '3.12'
       - name: Run automated tests
         run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - name: Backfill verified Numbers3 MINI payouts from published archive
+        continue-on-error: true
+        run: PYTHONPATH=src python -m lottery.mini_payout
       - name: Fetch official results, settle, and prepare forecasts
         id: collect
         env:
