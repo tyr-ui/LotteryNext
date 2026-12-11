@@ -191,8 +191,8 @@ def settlement_lines(store: Store, game: Game, issue: int):
                 box = "的中" if result["box"] else f"{result.get('box_matches', 0)}桁一致"
             lines.append(
                 f"**{number}番** `{format_pick(game, pick)}`\n"
-                f"ストレート **{straight}**\\nBOX **{box}**"
-                + (f"\\nミニ **{'的中（下2桁）' if pick[-2:] == actual_number[-2:] else '不一致'}**"
+                f"ストレート **{straight}**\nBOX **{box}**"
+                + (f"\nミニ **{'的中（下2桁）' if pick[-2:] == actual_number[-2:] else '不一致'}**"
                    if game.key == "numbers3" else "")
             )
     return lines
