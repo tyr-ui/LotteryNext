@@ -40,13 +40,20 @@ def _finish(bucket: dict) -> dict:
     }
 
 
-def _evaluate_round(game: Game, issue: int, details: list[dict], payouts: dict) -> dict:
+def _evaluate_round(game: Game, issue: int, details: list[dict], payouts: dict,
+                    picks: list | None = None, actual: str | None = None) -> dict:
     if len(details) != 5:
         raise ValueError(f"{game.key} #{issue}: expected five settled forecasts")
     scenarios = ({"five": _blank()} if game.maximum
-                 else {"straight": _blank(), "box": _blank(), "both": _blank()})
+                 else {"straight": _blank(), "box": _blank(), "both": _blank(),
+                       **({"mini": _blank()} if game.key == "numbers3" else {})})
+    if game.key == "numbers3" and (
+        picks is None or len(picks) != 5 or not isinstance(actual, str)
+        or len(actual) != 3
+    ):
+        raise ValueError("numbers3: saved picks and draw are needed for MINI validation")
 
-    for detail in details:
+    for idx, detail in enumerate(details):
         if game.maximum:
             rank = detail["rank"]
             matched = rank is not None
@@ -69,6 +76,14 @@ def _evaluate_round(game: Game, issue: int, details: list[dict], payouts: dict) 
             for key in ("box", "both"):
                 _buy(scenarios[key], matched=is_box, payout=box_payout,
                      game=game.key, issue=issue, kind="box")
+        if game.key == "numbers3":
+            pick = picks[idx]
+            if not isinstance(pick, str) or len(pick) != 3 or not pick.isascii() or not pick.isdigit():
+                raise ValueError(f"numbers3 #{issue}: invalid saved MINI candidate")
+            matched = pick[-2:] == actual[-2:]
+            _buy(scenarios["mini"], matched=matched,
+                 payout=payouts.get("mini") if matched else None,
+                 game=game.key, issue=issue, kind="mini")
     return {k: _finish(v) for k, v in scenarios.items()}
 
 
@@ -76,6 +91,7 @@ def simulate(store: Store, game: Game, *, through_issue: int | None = None) -> d
     rows = store.result_history(game.key)
     total = {"five": _blank()} if game.maximum else {
         "straight": _blank(), "box": _blank(), "both": _blank(),
+        **({"mini": _blank()} if game.key == "numbers3" else {}),
     }
     latest = None
     completed = 0
@@ -93,7 +109,16 @@ def simulate(store: Store, game: Game, *, through_issue: int | None = None) -> d
         if draw is None:
             raise ValueError(f"{game.key} #{issue}: settlement has no published draw")
         payouts = json.loads(draw["payouts"])
-        values = _evaluate_round(game, issue, details, payouts)
+        if game.key == "numbers3" and "mini" not in payouts:
+            published = store.db.execute(
+                "SELECT amount FROM numbers3_mini_payouts WHERE issue=?", (issue,),
+            ).fetchone()
+            if published is not None:
+                payouts["mini"] = published["amount"]
+        values = _evaluate_round(
+            game, issue, details, payouts, json.loads(row["picks"]),
+            json.loads(row["numbers"]) if not game.maximum else None,
+        )
         for key in total:
             for stat in ("tickets", "spent", "prize", "hits"):
                 total[key][stat] += values[key][stat]
@@ -111,7 +136,7 @@ def simulate(store: Store, game: Game, *, through_issue: int | None = None) -> d
         "unit_price_yen": PRICE_PER_TICKET[game.key],
         "actual_purchases_included": False,
         "assumption": (
-            "Each pre-generated frozen pick was bought separately as STRAIGHT and/or BOX"
+            "Each pre-generated frozen pick was bought separately as STRAIGHT/BOX/MINI where available"
             if not game.maximum
             else f"Five pre-generated frozen picks were bought at {PRICE_PER_TICKET[game.key]} yen each"
         ),
@@ -119,7 +144,8 @@ def simulate(store: Store, game: Game, *, through_issue: int | None = None) -> d
 
 
 def all_games(store: Store) -> dict:
-    return {"games": {g.key: simulate(store, g) for g in GAMES.values()},
+    return {"games": {g.key: simulate(store, g) for g in GAMES.values()
+                       if g.key not in ("loto6", "loto7")},
             "note": "HYPOTHETICAL ONLY. This is NOT money actually spent or won."}
 
 
