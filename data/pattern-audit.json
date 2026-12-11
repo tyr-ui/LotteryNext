@@ -1,0 +1,198 @@
+{
+  "games": {
+    "loto6": {
+      "fair_random_reference": {
+        "2": {
+          "expected_tickets_per_five": 2.736,
+          "ticket_probability_percentage": 54.72
+        },
+        "3": {
+          "expected_tickets_per_five": 0.307,
+          "ticket_probability_percentage": 6.15
+        },
+        "4": {
+          "expected_tickets_per_five": 0.023,
+          "ticket_probability_percentage": 0.46
+        }
+      },
+      "frozen_predictions": {
+        "five_ticket_groups": 10,
+        "groups_with_at_least_one_consecutive": 10,
+        "latest_saved_five_tickets": {
+          "issue": 2163,
+          "run_lengths": [
+            1,
+            1,
+            1,
+            2,
+            1
+          ],
+          "tickets_with_two_or_more_consecutive": 1
+        },
+        "run_at_least": {
+          "2": {
+            "count": 30,
+            "percentage": 60.0
+          },
+          "3": {
+            "count": 1,
+            "percentage": 2.0
+          },
+          "4": {
+            "count": 0,
+            "percentage": 0.0
+          }
+        },
+        "sample_count": 50
+      },
+      "history": {
+        "latest_draw_issue": 2162,
+        "run_at_least": {
+          "2": {
+            "count": 50,
+            "percentage": 50.51
+          },
+          "3": {
+            "count": 4,
+            "percentage": 4.04
+          },
+          "4": {
+            "count": 0,
+            "percentage": 0.0
+          }
+        },
+        "sample_count": 99
+      }
+    },
+    "loto7": {
+      "fair_random_reference": {
+        "2": {
+          "expected_tickets_per_five": 3.723,
+          "ticket_probability_percentage": 74.46
+        },
+        "3": {
+          "expected_tickets_per_five": 0.691,
+          "ticket_probability_percentage": 13.82
+        },
+        "4": {
+          "expected_tickets_per_five": 0.082,
+          "ticket_probability_percentage": 1.64
+        }
+      },
+      "frozen_predictions": {
+        "five_ticket_groups": 6,
+        "groups_with_at_least_one_consecutive": 6,
+        "latest_saved_five_tickets": {
+          "issue": 708,
+          "run_lengths": [
+            2,
+            2,
+            3,
+            1,
+            3
+          ],
+          "tickets_with_two_or_more_consecutive": 4
+        },
+        "run_at_least": {
+          "2": {
+            "count": 23,
+            "percentage": 76.67
+          },
+          "3": {
+            "count": 7,
+            "percentage": 23.33
+          },
+          "4": {
+            "count": 1,
+            "percentage": 3.33
+          }
+        },
+        "sample_count": 30
+      },
+      "history": {
+        "latest_draw_issue": 707,
+        "run_at_least": {
+          "2": {
+            "count": 42,
+            "percentage": 73.68
+          },
+          "3": {
+            "count": 6,
+            "percentage": 10.53
+          },
+          "4": {
+            "count": 2,
+            "percentage": 3.51
+          }
+        },
+        "sample_count": 57
+      }
+    },
+    "miniloto": {
+      "fair_random_reference": {
+        "2": {
+          "expected_tickets_per_five": 2.624,
+          "ticket_probability_percentage": 52.49
+        },
+        "3": {
+          "expected_tickets_per_five": 0.3,
+          "ticket_probability_percentage": 6.01
+        },
+        "4": {
+          "expected_tickets_per_five": 0.021,
+          "ticket_probability_percentage": 0.43
+        }
+      },
+      "frozen_predictions": {
+        "five_ticket_groups": 6,
+        "groups_with_at_least_one_consecutive": 6,
+        "latest_saved_five_tickets": {
+          "issue": 1417,
+          "run_lengths": [
+            2,
+            2,
+            1,
+            2,
+            2
+          ],
+          "tickets_with_two_or_more_consecutive": 4
+        },
+        "run_at_least": {
+          "2": {
+            "count": 19,
+            "percentage": 63.33
+          },
+          "3": {
+            "count": 1,
+            "percentage": 3.33
+          },
+          "4": {
+            "count": 0,
+            "percentage": 0.0
+          }
+        },
+        "sample_count": 30
+      },
+      "history": {
+        "latest_draw_issue": 1416,
+        "run_at_least": {
+          "2": {
+            "count": 31,
+            "percentage": 53.45
+          },
+          "3": {
+            "count": 7,
+            "percentage": 12.07
+          },
+          "4": {
+            "count": 0,
+            "percentage": 0.0
+          }
+        },
+        "sample_count": 58
+      }
+    }
+  },
+  "schema_version": 1,
+  "scope": "MAIN NUMBERS ONLY; independent descriptive statistics; NOT a prediction improvement"
+}
