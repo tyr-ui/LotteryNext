@@ -62,6 +62,73 @@ class MiniPayoutReconciliationTests(unittest.TestCase):
             self.store.db.execute("SELECT COUNT(*) FROM numbers3_mini_payouts").fetchone()[0], 0
         )
 
+    def test_live_recheck_adds_only_new_mini_field_and_keeps_draw_immutable(self):
+        before = dict(self.store.db.execute(
+            "SELECT * FROM draws WHERE game='numbers3' AND issue=7112"
+        ).fetchone())
+        game = GAMES["numbers3"]
+        self.assertFalse(self.store.add_draw(game, self.source))
+        self.assertFalse(self.store.add_draw(game, self.source))
+        after = dict(self.store.db.execute(
+            "SELECT * FROM draws WHERE game='numbers3' AND issue=7112"
+        ).fetchone())
+        self.assertEqual(before, after)
+        self.assertEqual(
+            self.store.db.execute(
+                "SELECT amount FROM numbers3_mini_payouts WHERE issue=7112"
+            ).fetchone()["amount"], 8200,
+        )
+        self.assertEqual(
+            self.store.db.execute(
+                "SELECT COUNT(*) FROM predictions WHERE game='numbers3'"
+            ).fetchone()[0], 1,
+        )
+
+    def test_live_recheck_compares_all_original_prizes_and_draw_numbers(self):
+        game = GAMES["numbers3"]
+        for change in (
+            {"numbers": "013"},
+            {"payouts": {"straight": 80000, "box": 14000, "mini": 8200}},
+            {"payouts": {"straight": 79000, "box": 14001, "mini": 8200}},
+        ):
+            with self.subTest(change=change):
+                with self.assertRaises(StoredDataConflict):
+                    self.store.add_draw(game, {**self.source, **change})
+        self.assertEqual(
+            self.store.db.execute("SELECT COUNT(*) FROM numbers3_mini_payouts").fetchone()[0], 0
+        )
+
+    def test_live_recheck_mini_conflict_never_overwrites_verified_payout(self):
+        game = GAMES["numbers3"]
+        self.store.save_numbers3_mini_payout(self.source)
+        self.assertFalse(self.store.add_draw(game, self.source))
+        tampered = {
+            **self.source,
+            "payouts": {**self.source["payouts"], "mini": 9000},
+        }
+        with self.assertRaises(StoredDataConflict):
+            self.store.add_draw(game, tampered)
+        self.assertEqual(self.store.db.execute(
+            "SELECT amount FROM numbers3_mini_payouts WHERE issue=7112"
+        ).fetchone()["amount"], 8200)
+
+    def test_recheck_existing_mini_without_value_is_compatible(self):
+        game = GAMES["numbers3"]
+        with tempfile.TemporaryDirectory() as other_dir:
+            second = Store(Path(other_dir) / "second.sqlite3")
+            try:
+                second.add_draw(game, self.source)
+                missing_optional = {
+                    **self.source,
+                    "payouts": {"straight": 79000, "box": 14000},
+                }
+                self.assertFalse(second.add_draw(game, missing_optional))
+                self.assertEqual(
+                    json.loads(second.latest_draw("numbers3")["payouts"])["mini"], 8200
+                )
+            finally:
+                second.close()
+
     def test_refuses_to_replace_a_previously_verified_prize(self):
         self.assertTrue(self.store.save_numbers3_mini_payout(self.source))
         tampered = {**self.source, "payouts": {**self.source["payouts"], "mini": 9000}}
