@@ -60,18 +60,38 @@ class Store:
             (game.key, draw["issue"]),
         ).fetchone()
         if existing:
+            stored_payouts = json.loads(existing["payouts"])
+            incoming_payouts = draw.get("payouts", {})
+            # An older Numbers3 result may not include the MINI prize because
+            # it was not parsed before MINI support was added. Treat this one
+            # additive field as a separately verified enrichment, not as a
+            # change to an already settled draw or its purchase history.
+            if game.key == "numbers3":
+                core_stored = {k: v for k, v in stored_payouts.items() if k != "mini"}
+                core_incoming = {k: v for k, v in incoming_payouts.items() if k != "mini"}
+                payouts_same = core_stored == core_incoming
+                if "mini" in stored_payouts and "mini" in incoming_payouts:
+                    payouts_same = payouts_same and (
+                        stored_payouts["mini"] == incoming_payouts["mini"]
+                    )
+            else:
+                payouts_same = stored_payouts == incoming_payouts
             same = (
                 existing["date"] == draw["date"]
                 and json.loads(existing["numbers"]) == draw["numbers"]
                 and json.loads(existing["bonus"]) == draw["bonus"]
                 and existing["carryover"] == draw["carryover"]
                 # Source publication may change without changing the actual draw.
-                and json.loads(existing["payouts"]) == draw.get("payouts", {})
+                and payouts_same
             )
             if not same:
                 raise StoredDataConflict(
                     f"stored official result differs for {game.key} #{draw['issue']}"
                 )
+            if game.key == "numbers3" and "mini" in incoming_payouts:
+                # Preserve immutable historical draw rows; the supplementary
+                # table also checks for a conflicting previously saved prize.
+                self.save_numbers3_mini_payout(draw)
             return False
         self.db.execute("INSERT INTO draws VALUES(?,?,?,?,?,?,?,?)", values)
         self.db.commit()
