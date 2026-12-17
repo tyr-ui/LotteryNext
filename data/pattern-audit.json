@@ -16,10 +16,10 @@
         }
       },
       "frozen_predictions": {
-        "five_ticket_groups": 11,
-        "groups_with_at_least_one_consecutive": 11,
+        "five_ticket_groups": 12,
+        "groups_with_at_least_one_consecutive": 12,
         "latest_saved_five_tickets": {
-          "issue": 2164,
+          "issue": 2165,
           "run_lengths": [
             1,
             2,
@@ -31,37 +31,37 @@
         },
         "run_at_least": {
           "2": {
-            "count": 33,
+            "count": 36,
             "percentage": 60.0
           },
           "3": {
             "count": 1,
-            "percentage": 1.82
+            "percentage": 1.67
           },
           "4": {
             "count": 0,
             "percentage": 0.0
           }
         },
-        "sample_count": 55
+        "sample_count": 60
       },
       "history": {
-        "latest_draw_issue": 2163,
+        "latest_draw_issue": 2164,
         "run_at_least": {
           "2": {
-            "count": 50,
-            "percentage": 50.0
+            "count": 51,
+            "percentage": 50.5
           },
           "3": {
-            "count": 4,
-            "percentage": 4.0
+            "count": 5,
+            "percentage": 4.95
           },
           "4": {
             "count": 0,
             "percentage": 0.0
           }
         },
-        "sample_count": 100
+        "sample_count": 101
       }
     },
     "loto7": {
