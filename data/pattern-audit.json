@@ -144,52 +144,52 @@
         }
       },
       "frozen_predictions": {
-        "five_ticket_groups": 7,
-        "groups_with_at_least_one_consecutive": 7,
+        "five_ticket_groups": 8,
+        "groups_with_at_least_one_consecutive": 8,
         "latest_saved_five_tickets": {
-          "issue": 1418,
+          "issue": 1419,
           "run_lengths": [
             1,
             1,
-            1,
             2,
+            1,
             2
           ],
           "tickets_with_two_or_more_consecutive": 2
         },
         "run_at_least": {
           "2": {
-            "count": 21,
-            "percentage": 60.0
+            "count": 23,
+            "percentage": 57.5
           },
           "3": {
             "count": 1,
-            "percentage": 2.86
+            "percentage": 2.5
           },
           "4": {
             "count": 0,
             "percentage": 0.0
           }
         },
-        "sample_count": 35
+        "sample_count": 40
       },
       "history": {
-        "latest_draw_issue": 1417,
+        "latest_draw_issue": 1418,
         "run_at_least": {
           "2": {
-            "count": 32,
-            "percentage": 54.24
+            "count": 33,
+            "percentage": 55.0
           },
           "3": {
             "count": 7,
-            "percentage": 11.86
+            "percentage": 11.67
           },
           "4": {
             "count": 0,
             "percentage": 0.0
           }
         },
-        "sample_count": 59
+        "sample_count": 60
       }
     }
   },
